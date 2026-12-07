@@ -1,78 +1,239 @@
-# bird-call-analysis
+# Bird Call Locator
 
-**Bird Call Locator** – an offline phone app for finding endangered birds by their calls.
+An Android app for finding and recording birds, especially threatened species, by their calls.
+It listens through the phone's microphone, recognises the species, writes everything it hears to a
+field log with GPS position and a short sound clip, and helps you walk to the calling bird with
+compass bearings.
 
-It runs entirely on the phone (no internet, no server, no cloud AI). Once installed it:
+- Native Android app (Kotlin, Jetpack Compose, Material 3).
+- Runs on Android 8.0 or newer (minSdk 26, targetSdk 36).
+- Works fully offline once installed: no internet, no server, no cloud service. The recognition
+  models are inside the app.
 
-1. **Listens** to the microphone and shows a live spectrogram.
-2. **Detects** every sound that rises clearly above the background noise (0.5–10 kHz).
-3. **Recognises** target species by comparing each sound with reference calls you load
-   (noise-normalised log-mel spectra + dynamic time warping).
-4. **Logs** each match with time, GPS position, compass heading and the audio clip.
-5. **Locates** the bird: take compass bearings toward the call from two or more spots and the
-   app triangulates its position, then guides you to it (distance + turn left/right).
-6. **Exports** detections as CSV / GeoJSON (for QGIS, ArcGIS, Google Earth) and clips as WAV.
+## What it does
+
+### Species recognition
+
+The app uses the **BirdNET+ V3.0 Global 10K** mobile models ("BNL" build) made by the BirdNET team
+(K. Lisa Yang Center for Conservation Bioacoustics at the Cornell Lab of Ornithology, and Chemnitz
+University of Technology).
+
+- The audio model analyses 3-second windows of sound and scores **10,064 classes**: about 9,000
+  bird species, plus about 420 amphibians, 330 insects, 310 mammals and 16 non-animal sound classes
+  (for example gun, chainsaw, engine).
+- Birds are always logged. Amphibians, insects and mammals are logged only if you switch on
+  *other animals* in Settings. Non-animal sounds are logged by default.
+- A **location/season model** (the "geo-model") predicts which species are expected at your GPS
+  position in the current week. Detections of species that are not expected there are marked
+  **Unusual here**. In Settings you can turn this off, mark unusual detections (default), or hide
+  them.
+- The minimum confidence for a record is set in Settings (default 50%).
+
+### Field log
+
+Everything heard is saved to the **Field log**, a SQLite database on the phone. Each record holds:
+
+- species (common and scientific name) and its IUCN Red List category
+- first and last time heard, number of detections, best confidence
+- GPS position and its accuracy
+- the geo-model's "expected here" score
+- a 3-second sound clip (WAV)
+- review status (unreviewed, confirmed, wrong ID) and your notes
+
+Repeated detections of the same species less than 30 seconds apart are merged into one record, so a
+bird singing for ten minutes is one row with a detection count, not hundreds of rows.
+
+### Threatened species and threat sounds
+
+Species in the IUCN categories **Critically Endangered (CR), Endangered (EN), Vulnerable (VU)**,
+plus Extinct in the Wild (EW), are treated as threatened:
+
+- a coloured IUCN badge in the official Red List colours, and a highlighted row in the log
+- a high-priority alert notification (sound and vibration) when one is heard
+- they are logged from 60% of the normal confidence threshold, flagged **Possible**, so that weak
+  or distant calls are not missed (this can be switched off in Settings)
+
+Sounds that often mean a direct threat to wildlife (gunshot, chainsaw, explosion, fire, fireworks,
+sawing) are also logged and can raise an alert.
+
+### IUCN statuses
+
+The Red List category of each species comes from the bundled file
+`app/src/main/assets/iucn_status.csv`, built by `scripts/build_iucn_status.py`. The script looks up
+each scientific name in the model's species list on Wikidata (property P141, "IUCN conservation
+status"), retries names not found there on iNaturalist (global IUCN status, by the iNaturalist taxon
+ID in the model's labels file), and then on GBIF. It covers about 98% of the model's bird species
+(8,808 of 8,984). Species without a status are shown as **NE**: either not assessed, or listed under a different
+scientific name.
+
+These are **global** Red List categories. They are not national red lists: a species' status in
+your country (for example on Turkey's national red list) may be different.
+
+To regenerate the file (for example after a model update), build the app once so the model is
+downloaded, then run:
+
+```
+python3 scripts/build_iucn_status.py app/build/generated/modelAssets/model/labels.csv app/src/main/assets/iucn_status.csv
+```
+
+The script needs internet access and takes several minutes.
+
+## Screens
+
+- **Listen**: start/stop listening, live spectrogram, statistics for the current session and the
+  list of species heard.
+- **Field log**: all records, with filters (all, threatened, birds, other animals, noise & threats,
+  to review) and search. Export the log as CSV or GeoJSON (for spreadsheets, QGIS, ArcGIS, Google
+  Earth), or delete records.
+- **Record detail**: spectrogram and playback of the clip, the facts above, review buttons
+  (confirmed / wrong ID), notes, open the position in a map app, share the clip, and start locating
+  the bird.
+- **Species**: search all species the model knows; an **Expected here now** list for your current
+  GPS position and week; a threatened-only filter; a details sheet for each species.
+- **Locate**: find a calling bird by triangulation (see below).
+- **Settings**: confidence threshold, threatened-species boost, unusual-species handling, which
+  sound groups to log, clip saving, alerts, and how species names are shown (device language,
+  English or scientific).
+
+### Locating a bird
+
+While the bird calls, point the top of the phone toward it and add a compass bearing. Walk some
+distance sideways and add another. From two or more bearings the app estimates the bird's position
+by least-squares triangulation and shows:
+
+- the estimated position with its uncertainty, on a small local plot
+- a guidance arrow with the distance to the bird and which way to turn
+
+The compass uses the phone's rotation-vector sensor and is corrected from magnetic to true north
+with Android's built-in World Magnetic Model. If the phone has no usable compass, you can type in
+bearings read from a hand compass.
+
+## Listening in the background, and privacy
+
+- Listening runs as a foreground service: it keeps going with the screen off, and a notification
+  with a **Stop** button shows while it runs.
+- The app uses the phone's **unprocessed** microphone source when the phone supports it (this avoids
+  noise suppression and automatic gain, which damage bird calls), and otherwise falls back to
+  standard sources.
+- Audio is analysed on the phone and is never uploaded.
+- By default, clips are not saved when a human voice is detected (a Settings option).
+- All data stays on the phone unless you export or share it. Android app backup is disabled.
 
 ## Install on a phone
 
-The app is a Progressive Web App: plain HTML/JS, nothing to compile.
+1. Get an APK: build one (below) or download it from the GitHub Actions run.
+   For almost all modern phones use the **arm64-v8a** APK; the *universal* APK works everywhere but is larger.
+2. On the phone, allow installing unknown apps for the app you will open the APK with (Files,
+   browser, etc.): *Settings → Apps → Special app access → Install unknown apps*.
+3. Copy the APK to the phone and open it to install.
+4. Start the app and grant the **microphone**, **location** and **notifications** permissions.
 
-1. Host the `app/` folder over HTTPS. Phones only allow microphone access on HTTPS pages. The easiest
-   way is GitHub Pages: in the repository settings go to **Pages → Source: GitHub Actions** and
-   merge to `main`. The workflow in `.github/workflows/pages.yml` runs the tests and publishes `app/`.
-2. Open the page once **with internet** on the phone (Chrome on Android, Safari on iOS).
-3. **Add to Home screen** (Android: ⋮ menu → *Install app*; iOS: Share → *Add to Home Screen*).
-4. From then on it works in airplane mode. The header shows **works offline** once everything is cached.
+## Field tips
 
-To try it on a computer: `npm run serve`, then open <http://localhost:8080>.
+- Hold the phone still, with the microphone pointed toward the habitat. Wind is the biggest problem:
+  shelter the phone from it.
+- Verify threatened-species detections by listening to the clip (and to the bird) before reporting
+  them. Mark records as confirmed or wrong ID.
+- To locate a bird, take bearings from two or more spots 30–100 m apart, ideally at a wide angle to
+  the bird.
+- Calibrate the compass before locating: move the phone in a figure-8 a few times, away from cars,
+  fences and other metal.
 
-## Field workflow
+## Limitations
 
-1. **Library tab**: add each target species (name, IUCN status), then load 2–10 clean reference
-   recordings of its calls/songs (WAV, MP3, M4A, OGG). Calls are cut out automatically and saved as
-   templates. Use **Export library** to share the same library with your team.
-2. **Listen tab**: press Start, keep the phone still with the microphone facing the habitat.
-   Matches above the threshold beep/vibrate and are saved.
-3. **Detections tab**: play back, **Confirm** or **Reject**. Real field calls can be added as extra
-   references (*Use as reference for…*), which improves recognition at your site.
-4. **Locate tab**: while the bird calls, point the top of the phone toward it and tap **Add bearing**.
-   Move 30–100 m sideways and repeat. With two or more bearings you get an estimated position, its
-   uncertainty, and live guidance to it. Without a phone compass, type bearings from a hand compass.
+- The model can only recognise species it was trained on. Some species are missing; for example the
+  White-headed Duck (*Oxyura leucocephala*) is not in this model.
+- The confidence score is not the probability that the identification is correct. Treat it as a
+  ranking and check doubtful records by ear.
+- The app uses the FP16 mobile version of the model, which is smaller and faster than the full model
+  and may differ slightly from it.
+- If the location filter is set to *hide*, genuine vagrants and range expansions will be hidden.
+  The default (*mark*) keeps them and labels them "Unusual here".
+- Triangulation is only as good as the compass. The app assumes phone compasses are good to about
+  ±7°, which is about ±12 m at 100 m. Two bearings always cross somewhere, so take a third to check.
+  Only bearings taken within 3 hours of the newest one are combined, because birds move.
 
-## How recognition works and its limits
+## Sensitive data
 
-- Detection uses an adaptive noise floor. *Sensitivity* sets how many dB above the floor a sound must be.
-- Each detected sound is matched against every template with subsequence DTW, which tolerates
-  ±50 % tempo change and background noise. The score (0–100 %) is the best similarity per species.
-- This is **template matching, not a trained neural network**. It works well for species with
-  stereotyped calls and when references come from the same region. It can confuse similar-sounding
-  species, so verify detections by ear before reporting them.
-- An on-device model such as BirdNET (TFLite) could be added later for broad species coverage. Check its
-  licence first: BirdNET models are CC BY-NC-SA.
+Locations of endangered species are sensitive: they can attract poachers, collectors or
+disturbance. Share exact coordinates only with the responsible conservation authorities, and be
+careful when sharing exports or clips that contain positions.
 
-## Data protection
+## Building the app
 
-Locations of endangered species are sensitive and can attract poachers or disturbance. All data
-(library, detections, audio, bearings) stays in the phone's local storage (IndexedDB) unless you
-export it. Share exact coordinates only with the responsible conservation authorities.
+### Requirements
+
+- Android Studio (recent version), **or** JDK 17 plus the Android SDK (platform 36).
+- Internet access for the first build (Gradle dependencies and the model download).
+
+### Build
+
+Open the repository root in Android Studio and run the app, or from a terminal:
+
+```
+./gradlew assembleRelease
+```
+
+The APKs are written to `app/build/outputs/apk/release/`: one per processor type (arm64-v8a,
+armeabi-v7a, x86_64) plus a universal APK. arm64-v8a is right for almost all modern phones.
+
+### The model download
+
+The model package (about 70 MB) is not stored in the repository. The `fetchModel` Gradle task
+downloads it automatically during the build from Zenodo (record 24362980), checks its SHA-256
+checksum, caches it in `.model-cache/`, and bundles the audio model, geo-model, labels and licence
+files into the APK. Later builds reuse the cached copy.
+
+### Tests
+
+```
+./gradlew testDebugUnitTest
+```
+
+The model integration test can also run on real recordings: pass `-DsamplesDir=/path/to/samples`,
+where the folder contains `chaffinch.f32` and `ibis.f32` (raw 32-bit float, mono, 32 kHz audio).
+
+### Release signing
+
+If these environment variables are set, the release APK is signed with your key:
+`RELEASE_KEYSTORE` (path to the keystore file), `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`,
+`RELEASE_KEY_PASSWORD`. Otherwise it is signed with the debug key, which is fine for side-loading
+onto your own phones but not for the Play Store.
+
+### Continuous integration
+
+The GitHub Actions workflow `.github/workflows/android.yml` builds and tests the app on every push
+and uploads the APKs as a workflow artifact.
 
 ## Project layout
 
 ```
-app/                    the installable web app (deploy this folder)
-  index.html, style.css
-  manifest.webmanifest  home-screen install info
-  sw.js                 service worker: offline cache
-  js/dsp.js             FFT, mel filterbank, feature extraction, WAV encoding
-  js/detector.js        streaming acoustic event detector
-  js/matcher.js         template creation + DTW matching
-  js/match-worker.js    runs matching in a background thread
-  js/locate.js          bearing triangulation and geodesy
-  js/sensors.js         microphone, GPS, compass
-  js/store.js           IndexedDB storage
-  js/app.js             user interface
-tests/                  unit tests (node --test)
+app/
+  build.gradle.kts            app build, incl. the fetchModel task that downloads the model
+  src/main/AndroidManifest.xml  permissions, foreground service
+  src/main/assets/iucn_status.csv  IUCN category per species
+  src/main/java/io/github/alazcelik/birdcall/
+    BirdCallApp.kt            app start-up: loads species list and models
+    audio/                    microphone capture, resampling, spectrogram, WAV writing
+    ml/Models.kt              runs the audio model and the geo-model (ONNX Runtime)
+    engine/                   detection rules, record merging, foreground listening service
+    data/                     field log (SQLite), species and IUCN data, settings, CSV/GeoJSON export
+    location/                 GPS, compass, triangulation
+    ui/                       screens: listen, log, species, locate, settings
+  src/test/                   unit tests
+scripts/build_iucn_status.py  builds iucn_status.csv from Wikidata / iNaturalist / GBIF
+.github/workflows/android.yml build and test on GitHub Actions
 ```
 
-Run the tests with `npm test` (Node 18+). They cover the FFT, detection, species matching on
-synthetic calls, triangulation and WAV encoding.
+## Credits and licences
+
+- **App code**: MIT licence, see [LICENSE](LICENSE).
+- **Model**: BirdNET+ V3.0 Global 10K by the BirdNET team (Cornell Lab of Ornithology / Chemnitz
+  University of Technology), Apache-2.0 licence, from Zenodo record 24362980. The model licence is
+  copied into the APK as `assets/model/MODEL_LICENSE.txt`.
+- This project is **not affiliated with or endorsed by BirdNET**, the Cornell Lab of Ornithology or
+  Chemnitz University of Technology. (BirdNET's acceptable-use policy asks derivative apps not to
+  imply endorsement.)
+- Please follow BirdNET's acceptable-use policy (included in the model package): in particular, do
+  not use the app or its data to poach, harass or otherwise harm wildlife.
+- If you use results from this app in publications, please cite BirdNET.
