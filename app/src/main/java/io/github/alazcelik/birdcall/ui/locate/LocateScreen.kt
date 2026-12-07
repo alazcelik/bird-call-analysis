@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,15 +14,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -60,6 +60,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -70,6 +71,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
@@ -204,12 +206,30 @@ fun LocateScreen(initialSpecies: Int?, entryId: Long?, onBack: (() -> Unit)?) {
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
+            item { LocateMapCard(bearings, result, fix, heading, target!!.name, locGranted) }
             item { ResultCard(result, bearings.size, fix, heading, target!!.name) }
-            item { PlotCard(bearings, result, fix) }
             if (bearings.isNotEmpty()) {
                 item { SectionHeader("Bearings") }
-                items(bearings, key = { it.id }) { b ->
+                itemsIndexed(bearings, key = { _, b -> b.id }) { index, b ->
+                    val away = result is Fix.Ok && Geo.isBearingAway(LatLon(b.lat, b.lon), b.bearingDeg, result.position)
+                    val badgeBg = if (away) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary
+                    val badgeFg = if (away) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.onPrimary
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(badgeBg),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = (index + 1).toString(),
+                                color = badgeFg,
+                                style = MaterialTheme.typography.labelSmall.merge(TabularNumbers),
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
                                 "${b.bearingDeg.roundToInt()}° ${Fmt.cardinal(b.bearingDeg)}" + if (b.manual) " · manual" else "",
@@ -417,7 +437,7 @@ private fun ResultCard(result: Fix, count: Int, fix: GpsFix?, heading: Heading?,
                     }
                     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { openMap(ctx, pos.lat, pos.lon, name) }) {
-                            Icon(Icons.Outlined.Map, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Map")
+                            Icon(Icons.Outlined.Map, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Open in Maps")
                         }
                         OutlinedButton(onClick = {
                             ctx.getSystemService(ClipboardManager::class.java)
@@ -452,66 +472,5 @@ private fun GuidanceArrow(angle: Float, modifier: Modifier) {
             }
             drawPath(p, color)
         }
-    }
-}
-
-/** Local map-free plot: you, bearing lines and the estimate, north up, with a scale bar. */
-@Composable
-private fun PlotCard(bearings: List<Bearing>, result: Fix, fix: GpsFix?) {
-    if (bearings.isEmpty()) return
-    val measurer = rememberTextMeasurer()
-    val line = MaterialTheme.colorScheme.primary
-    val you = MaterialTheme.colorScheme.tertiary
-    val est = MaterialTheme.colorScheme.error
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Canvas(Modifier.fillMaxWidth().aspectRatio(1.2f).padding(12.dp)) {
-            val pts = buildList {
-                bearings.forEach { add(LatLon(it.lat, it.lon)) }
-                fix?.let { add(it.latLon) }
-                (result as? Fix.Ok)?.let { add(it.position) }
-            }
-            val ref = LatLon(pts.map { it.lat }.average(), pts.map { it.lon }.average())
-            val local = pts.map { Geo.toLocal(ref, it) }
-            val span = max(40.0, local.maxOf { max(abs(it.x), abs(it.y)) }) * 1.3
-            val scale = (minOf(size.width, size.height) / 2 / span).toFloat()
-            fun toScreen(lat: Double, lon: Double): Offset {
-                val p = Geo.toLocal(ref, LatLon(lat, lon))
-                return Offset(size.width / 2 + p.x.toFloat() * scale, size.height / 2 - p.y.toFloat() * scale)
-            }
-            bearings.forEach { b ->
-                val o = toScreen(b.lat, b.lon)
-                val a = b.bearingDeg * PI / 180
-                val len = (span * 3 * scale).toFloat()
-                drawLine(line.copy(alpha = 0.7f), o, Offset(o.x + sin(a).toFloat() * len, o.y - cos(a).toFloat() * len), strokeWidth = 2.dp.toPx())
-                drawCircle(line, 5.dp.toPx(), o)
-            }
-            fix?.let { drawCircle(you, 7.dp.toPx(), toScreen(it.lat, it.lon), style = Stroke(2.5f.dp.toPx())) }
-            (result as? Fix.Ok)?.let {
-                val p = toScreen(it.position.lat, it.position.lon)
-                val r = max(8.dp.toPx(), (it.spreadM * scale).toFloat())
-                drawCircle(est.copy(alpha = 0.18f), r, p)
-                drawCircle(est, r, p, style = Stroke(2.dp.toPx()))
-                drawCircle(est, 4.dp.toPx(), p)
-            }
-            // Scale bar and north
-            val nice = listOf(10, 20, 50, 100, 200, 500, 1000, 2000, 5000).firstOrNull { it * scale > size.width / 6 } ?: 5000
-            val y = size.height - 4.dp.toPx()
-            drawLine(muted, Offset(0f, y), Offset(nice * scale, y), strokeWidth = 2.dp.toPx())
-            label(measurer, if (nice >= 1000) "${nice / 1000} km" else "$nice m", Offset(nice * scale / 2, y - 10.dp.toPx()), muted)
-            label(measurer, "N ↑", Offset(size.width - 14.dp.toPx(), 10.dp.toPx()), muted)
-        }
-    }
-    Row(Modifier.padding(top = 6.dp, start = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Legend(line, "Bearings"); Legend(you, "You"); Legend(est, "Estimate")
-    }
-}
-
-@Composable
-private fun Legend(color: Color, text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(10.dp)) { drawCircle(color) }
-        Spacer(Modifier.width(4.dp))
-        Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

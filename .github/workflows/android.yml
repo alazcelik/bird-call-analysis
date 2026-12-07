@@ -49,6 +49,7 @@ jobs:
 
       - name: Test and build
         env:
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}

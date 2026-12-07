@@ -7,8 +7,11 @@ compass bearings.
 
 - Native Android app (Kotlin, Jetpack Compose, Material 3).
 - Runs on Android 8.0 or newer (minSdk 26, targetSdk 36).
-- Works fully offline once installed: no internet, no server, no cloud service. The recognition
-  models are inside the app.
+- Works fully offline for core fieldwork: audio recognition, the field log, compass, triangulation
+  and the offline grid plot need no internet, server or cloud service (the models are inside the
+  app). When built with an optional Google Maps API key, the Locate screen can also show
+  satellite, hybrid or terrain tiles online and falls back automatically to the offline plot when
+  no key, Play Services or signal is available.
 
 | Listen | Field log | Record | Species | Locate |
 |---|---|---|---|---|
@@ -107,8 +110,14 @@ While the bird calls, point the top of the phone toward it and add a compass bea
 distance sideways and add another. From two or more bearings the app estimates the bird's position
 by least-squares triangulation and shows:
 
-- the estimated position with its uncertainty, on a small local plot
+- the estimated position with its uncertainty, on an interactive Google Map (satellite, hybrid or
+  terrain tiles) or the offline local grid plot via a one-tap `Map | Plot` toggle
 - a guidance arrow with the distance to the bird and which way to turn
+
+Audio recognition, the field log, compass, triangulation and the offline grid plot remain 100%
+offline. Google Maps tiles are optional and enabled when the app is built with a Maps SDK for
+Android API key (see [Optional Google Maps tiles](#optional-google-maps-tiles)); if no key, Google
+Play Services or signal is available, Locate automatically falls back to the offline plot.
 
 The compass uses the phone's rotation-vector sensor and is corrected from magnetic to true north
 with Android's built-in World Magnetic Model. If the phone has no usable compass, you can type in
@@ -182,6 +191,20 @@ Open the repository root in Android Studio and run the app, or from a terminal:
 
 The APKs are written to `app/build/outputs/apk/release/`: one per processor type (arm64-v8a,
 armeabi-v7a, x86_64) plus a universal APK. arm64-v8a is right for almost all modern phones.
+
+### Optional Google Maps tiles
+
+The app builds and works out of the box without any API key, using the offline local grid plot in
+**Locate**. To enable optional Google Maps satellite, hybrid and terrain tiles in **Locate** (with
+a one-tap `Map | Plot` toggle and automatic fallback to the offline plot when no key, Google Play
+Services or signal is available), provide a **Maps SDK for Android** API key at build time via any
+of the following (checked in this order):
+
+1. Gradle project property: `./gradlew assembleRelease -PMAPS_API_KEY=your_key`
+2. Environment variable: `MAPS_API_KEY=your_key`
+3. `local.properties` in the repository root: `MAPS_API_KEY=your_key` (or `maps.apiKey=your_key`)
+4. GitHub Actions repository secret: `MAPS_API_KEY` (passed to the build step in
+   `.github/workflows/android.yml`)
 
 ### The model download
 

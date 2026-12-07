@@ -42,6 +42,26 @@ object Geo {
 
     /** Signed smallest difference target - heading in degrees, in (-180, 180]. */
     fun turn(heading: Double, target: Double): Double = ((target - heading + 540) % 360) - 180
+
+    /** Forward geodesic point starting at [origin], travelling [distanceM] metres along [bearingDeg] (clockwise from true north). */
+    fun destination(origin: LatLon, bearingDeg: Double, distanceM: Double): LatLon {
+        if (distanceM == 0.0) return origin
+        val phi1 = rad(origin.lat)
+        val lam1 = rad(origin.lon)
+        val theta = rad(bearingDeg)
+        val delta = distanceM / R
+        val sinPhi2 = sin(phi1) * cos(delta) + cos(phi1) * sin(delta) * cos(theta)
+        val phi2 = asin(sinPhi2.coerceIn(-1.0, 1.0))
+        val lam2 = lam1 + atan2(sin(theta) * sin(delta) * cos(phi1), cos(delta) - sin(phi1) * sin(phi2))
+        val lonDeg = ((deg(lam2) + 540.0) % 360.0) - 180.0
+        return LatLon(deg(phi2), lonDeg)
+    }
+
+    /** True when the bearing from [obs] points more than 90° away from [target]. */
+    fun isBearingAway(obs: LatLon, bearingDeg: Double, target: LatLon): Boolean {
+        if (distanceM(obs, target) < 1e-6) return false
+        return abs(turn(bearingDeg, bearingDeg(obs, target))) > 90.0
+    }
 }
 
 data class Observation(val pos: LatLon, val bearingDeg: Double, val weight: Double = 1.0)

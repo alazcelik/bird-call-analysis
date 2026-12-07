@@ -1,5 +1,6 @@
 import java.net.URI
 import java.security.MessageDigest
+import java.util.Properties
 import java.util.zip.ZipInputStream
 
 plugins {
@@ -72,6 +73,22 @@ val fetchModel = tasks.register<FetchModelTask>("fetchModel") {
     outputDir.set(layout.buildDirectory.dir("generated/modelAssets"))
 }
 
+val mapsApiKey: String = (
+    providers.gradleProperty("MAPS_API_KEY").orNull?.trim()?.takeIf { it.isNotEmpty() }
+        ?: System.getenv("MAPS_API_KEY")?.trim()?.takeIf { it.isNotEmpty() }
+        ?: rootProject.file("local.properties")
+            .takeIf { it.exists() }
+            ?.let { propsFile ->
+                Properties().apply {
+                    propsFile.inputStream().use { load(it) }
+                }.let { props ->
+                    props.getProperty("MAPS_API_KEY")?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: props.getProperty("maps.apiKey")?.trim()?.takeIf { it.isNotEmpty() }
+                }
+            }
+        ?: ""
+)
+
 android {
     namespace = "io.github.alazcelik.birdcall"
     compileSdk = 36
@@ -82,6 +99,9 @@ android {
         targetSdk = 36
         versionCode = 2
         versionName = "2.0.0"
+
+        manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
+        buildConfigField("boolean", "HAS_MAPS_API_KEY", mapsApiKey.isNotBlank().toString())
     }
 
     signingConfigs {
@@ -189,6 +209,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+
+    implementation("com.google.maps.android:maps-compose:7.0.0")
+    implementation("com.google.android.gms:play-services-maps:20.1.0")
+    implementation("com.google.android.gms:play-services-base:18.11.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16")
