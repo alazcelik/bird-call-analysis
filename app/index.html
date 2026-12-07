@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14532d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Bird Call Locator</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Bird Call Locator</h1>
+    <div class="chips">
+      <span id="chip-offline" class="chip">offline ready?</span>
+      <span id="chip-gps" class="chip">GPS off</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- LISTEN -->
+    <section id="tab-listen" class="tab active">
+      <canvas id="spectrogram" height="220"></canvas>
+      <div class="axis"><span>0 kHz</span><span>tap Start, keep phone still</span><span>11 kHz ↑</span></div>
+      <div class="row">
+        <button id="btn-listen" class="primary big">▶ Start listening</button>
+      </div>
+      <div class="meter"><div id="meter-bar"></div></div>
+      <p id="listen-status" class="muted">Idle.</p>
+
+      <details class="card">
+        <summary>Settings</summary>
+        <label>Sensitivity <span id="lbl-sens"></span>
+          <input id="set-sens" type="range" min="4" max="20" step="1">
+        </label>
+        <small class="muted">Lower dB = picks up fainter, more distant calls (and more noise).</small>
+        <label>Match threshold <span id="lbl-thr"></span>
+          <input id="set-thr" type="range" min="0.4" max="0.95" step="0.01">
+        </label>
+        <small class="muted">Higher = fewer false alarms, more missed calls.</small>
+        <label class="inline"><input id="set-unmatched" type="checkbox"> Also save unrecognised calls (for review)</label>
+        <label class="inline"><input id="set-alert" type="checkbox"> Vibrate + beep on target detection</label>
+      </details>
+
+      <h2>Recent</h2>
+      <ul id="recent" class="list"></ul>
+    </section>
+
+    <!-- LIBRARY -->
+    <section id="tab-library" class="tab">
+      <div class="card">
+        <h2>Add target species</h2>
+        <form id="form-species">
+          <input name="name" placeholder="Common name (e.g. Northern Bald Ibis)" required>
+          <input name="sci" placeholder="Scientific name (optional)">
+          <select name="status">
+            <option value="CR">CR – Critically Endangered</option>
+            <option value="EN" selected>EN – Endangered</option>
+            <option value="VU">VU – Vulnerable</option>
+            <option value="NT">NT – Near Threatened</option>
+            <option value="LC">LC – Least Concern / reference</option>
+          </select>
+          <button class="primary" type="submit">Add species</button>
+        </form>
+      </div>
+      <p class="muted">For each species add a few clean reference recordings (WAV/MP3/M4A/OGG). Calls are cut out automatically and stored as templates on the phone. More varied references = better recognition.</p>
+      <ul id="species-list" class="list"></ul>
+      <div class="row">
+        <button id="btn-export-lib">Export library</button>
+        <label class="button">Import library<input id="inp-import-lib" type="file" accept=".json,application/json" hidden></label>
+      </div>
+    </section>
+
+    <!-- DETECTIONS -->
+    <section id="tab-detections" class="tab">
+      <div class="row">
+        <select id="det-filter"></select>
+        <button id="btn-csv">CSV</button>
+        <button id="btn-geojson">GeoJSON</button>
+        <button id="btn-clear-det" class="danger">Clear</button>
+      </div>
+      <p id="det-summary" class="muted"></p>
+      <ul id="det-list" class="list"></ul>
+    </section>
+
+    <!-- LOCATE -->
+    <section id="tab-locate" class="tab">
+      <div class="card">
+        <label>Species <select id="loc-species"></select></label>
+        <div class="compass-row">
+          <div id="compass" class="compass"><div id="compass-needle"></div></div>
+          <div>
+            <div class="big-num"><span id="heading">—</span>°</div>
+            <div id="compass-info" class="muted">Compass off</div>
+          </div>
+        </div>
+        <p class="muted">Point the top of the phone toward the calling bird, then add a bearing. Walk 30–100 m sideways and repeat. Two or more bearings give a location.</p>
+        <div class="row">
+          <button id="btn-compass">Enable compass</button>
+          <button id="btn-bearing" class="primary">＋ Add bearing</button>
+        </div>
+        <div class="row">
+          <input id="manual-bearing" type="number" min="0" max="359" placeholder="or type bearing °">
+          <button id="btn-manual-bearing">Add manual</button>
+        </div>
+      </div>
+      <canvas id="loc-plot" height="320"></canvas>
+      <div id="loc-result" class="card"></div>
+      <ul id="bearing-list" class="list"></ul>
+    </section>
+
+    <!-- HELP -->
+    <section id="tab-help" class="tab">
+      <div class="card prose">
+        <h2>How it works</h2>
+        <ol>
+          <li><b>Library</b>: add the endangered species you are surveying and load reference recordings of their calls (do this once, while you still have the files).</li>
+          <li><b>Listen</b>: the phone analyses the microphone in real time. Any sound clearly above the background noise is cut out and compared with your references. Matches above the threshold are saved with time, GPS position and the audio clip.</li>
+          <li><b>Detections</b>: listen back, confirm or reject, and export CSV / GeoJSON for GIS software.</li>
+          <li><b>Locate</b>: take compass bearings toward a calling bird from several spots; the app triangulates its position and guides you to it.</li>
+        </ol>
+        <h2>Fully offline</h2>
+        <p>Open the app once with internet and “Add to Home screen”. After that, everything — analysis, storage, GPS, compass — runs on the phone with no connection. GPS needs open sky; the first fix without mobile data can take a minute or two.</p>
+        <h2>Tips</h2>
+        <ul>
+          <li>Hold the phone still, microphone (bottom edge) toward the habitat; wind is the main enemy — shelter the mic.</li>
+          <li>Recognition is template matching, not a trained AI model: always review detections by ear before reporting.</li>
+          <li>Calibrate the compass (figure-8 motion) and keep away from vehicles and metal.</li>
+          <li>Keep the screen on while listening; phones may pause the microphone when locked.</li>
+        </ul>
+        <h2>Protect the birds</h2>
+        <p>Locations of endangered species are sensitive. Data stays on this phone unless you export it. Share exact coordinates only with the responsible authorities.</p>
+        <p id="storage-info" class="muted"></p>
+      </div>
+    </section>
+  </main>
+
+  <nav>
+    <button data-tab="listen" class="active">🎙<span>Listen</span></button>
+    <button data-tab="library">📚<span>Library</span></button>
+    <button data-tab="detections">📋<span>Detections</span></button>
+    <button data-tab="locate">🧭<span>Locate</span></button>
+    <button data-tab="help">❔<span>Help</span></button>
+  </nav>
+
+  <div id="toast"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
