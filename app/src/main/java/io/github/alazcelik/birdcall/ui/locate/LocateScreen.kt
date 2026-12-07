@@ -101,7 +101,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private data class Target(val ix: Int, val name: String, val iucn: Iucn, val lastEntry: Long)
+private data class Target(val ix: Int, val name: String, val iucn: Iucn, val lastEntry: Long, val lastMs: Long)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -127,8 +127,9 @@ fun LocateScreen(initialSpecies: Int?, entryId: Long?, onBack: (() -> Unit)?) {
     val targets = remember(log) {
         log.filter { it.group.isAnimal }
             .groupBy { it.speciesIx }
-            .map { (ix, es) -> Target(ix, es.first().commonName, es.first().iucn, es.maxBy { it.lastMs }.id) }
-            .sortedWith(compareByDescending<Target> { it.iucn.isThreatened }.thenBy { it.name })
+            .map { (ix, es) -> es.maxBy { it.lastMs }.let { last -> Target(ix, last.commonName, last.iucn, last.id, last.lastMs) } }
+            // Threatened species first, most recently heard first: that is usually the bird to go after.
+            .sortedWith(compareByDescending<Target> { it.iucn.isThreatened }.thenByDescending { it.lastMs })
     }
     var targetIx by rememberSaveable { mutableStateOf(initialSpecies) }
     val target = targets.firstOrNull { it.ix == targetIx } ?: targets.firstOrNull()

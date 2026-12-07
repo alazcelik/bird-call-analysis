@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -43,6 +44,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -287,13 +289,20 @@ private fun ClipCard(path: String?) {
                     if (playing) { player.pause(); playing = false } else { player.start(); playing = true }
                 },
                 shape = CircleShape,
+                // Stay visible on the dark spectrogram when the clip cannot be played.
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    disabledContainerColor = Color.White.copy(alpha = 0.16f),
+                    disabledContentColor = Color.White.copy(alpha = 0.45f),
+                ),
                 modifier = Modifier.align(Alignment.BottomStart).padding(12.dp).size(48.dp),
             ) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play") }
             Text(
                 "3 s · 0–12 kHz",
-                color = Color.White.copy(alpha = 0.7f),
+                color = Color.White.copy(alpha = 0.85f),
                 style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)
+                    .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
     }

@@ -134,6 +134,7 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -154,6 +155,18 @@ tasks.withType<Test>().configureEach {
     systemProperty("modelDir", layout.buildDirectory.dir("generated/modelAssets/model").get().asFile.path)
     systemProperty("assetsDir", layout.projectDirectory.dir("src/main/assets").asFile.path)
     System.getProperty("samplesDir")?.let { systemProperty("samplesDir", it) }
+    // Screen renders (Robolectric + Roborazzi) run only when asked for: -Drender.out=/dir
+    val renderOut = System.getProperty("render.out")
+    if (renderOut == null) exclude("**/render/**") else {
+        systemProperty("render.out", renderOut)
+        systemProperty("roborazzi.test.record", "true")
+        maxHeapSize = "4g"
+        // Optional: a folder holding Robolectric's android-all jar, for offline or rate-limited machines.
+        System.getProperty("robolectric.dependency.dir")?.let {
+            systemProperty("robolectric.offline", "true")
+            systemProperty("robolectric.dependency.dir", it)
+        }
+    }
 }
 
 dependencies {
@@ -178,5 +191,12 @@ dependencies {
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.81.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.81.0")
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.test:core:1.7.0")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("com.microsoft.onnxruntime:onnxruntime:1.32.0")
 }

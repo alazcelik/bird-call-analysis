@@ -10,6 +10,12 @@ compass bearings.
 - Works fully offline once installed: no internet, no server, no cloud service. The recognition
   models are inside the app.
 
+| Listen | Field log | Record | Species | Locate |
+|---|---|---|---|---|
+| ![Listen](docs/screenshots/1_listen.png) | ![Field log](docs/screenshots/2_field_log.png) | ![Record](docs/screenshots/3_record_detail.png) | ![Species](docs/screenshots/4_species.png) | ![Locate](docs/screenshots/5_locate.png) |
+
+*Screens rendered from the app's real UI code with sample data (see "Screen renders" below).*
+
 ## What it does
 
 ### Species recognition
@@ -192,6 +198,16 @@ files into the APK. Later builds reuse the cached copy.
 
 The model integration test can also run on real recordings: pass `-DsamplesDir=/path/to/samples`,
 where the folder contains `chaffinch.f32` and `ibis.f32` (raw 32-bit float, mono, 32 kHz audio).
+
+### Screen renders
+
+The screenshots above are made by `app/src/test/.../render/RenderScreens.kt`, which runs the real
+app under Robolectric and captures each screen with Roborazzi. It is skipped in the normal test run;
+to regenerate the images:
+
+```
+./gradlew testDebugUnitTest --tests '*RenderScreens*' -Drender.out=$PWD/docs/screenshots -DsamplesDir=/path/to/samples
+```
 
 ### Release signing
 
