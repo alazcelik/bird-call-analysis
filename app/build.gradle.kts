@@ -84,18 +84,20 @@ android {
         versionName = "2.0.0"
     }
 
+    val releaseKeystore = System.getenv("RELEASE_KEYSTORE")
+        ?.takeIf { it.isNotBlank() }
+        ?.let { file(it) }
+        ?.takeIf { it.exists() }
+
     signingConfigs {
         // Release signing from environment variables when available (CI / your own key),
-        // otherwise the debug key so the release APK can still be side-loaded for testing.
-        create("release") {
-            val ks = System.getenv("RELEASE_KEYSTORE")
-            if (ks != null && file(ks).exists()) {
-                storeFile = file(ks)
+        // otherwise use the built-in debug config directly so AGP auto-creates debug.keystore on clean runners.
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = releaseKeystore
                 storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("RELEASE_KEY_ALIAS")
                 keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
-            } else {
-                initWith(getByName("debug"))
             }
         }
     }
@@ -105,7 +107,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
         }
     }
 
