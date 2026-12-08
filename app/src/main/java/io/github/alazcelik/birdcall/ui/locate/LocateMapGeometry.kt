@@ -6,7 +6,14 @@ import io.github.alazcelik.birdcall.location.Geo
 import io.github.alazcelik.birdcall.location.GpsFix
 import io.github.alazcelik.birdcall.location.LatLon
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan
+import kotlin.math.cos
 import kotlin.math.ln
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sinh
 
 data class GeoBounds(val sw: LatLon, val ne: LatLon) {
     val center: LatLon get() = LatLon((sw.lat + ne.lat) / 2.0, (sw.lon + ne.lon) / 2.0)
@@ -173,5 +180,51 @@ object LocateMapGeometry {
                 }
             }
         }
+    }
+}
+
+object WebMercator {
+    const val MAX_LAT = 85.05112878
+    private const val EARTH_CIRCUMFERENCE_M = 40_075_016.686
+
+    /** Normalized world X in [0, 1]. */
+    fun projectX(lon: Double): Double = (lon + 180.0) / 360.0
+
+    /** Normalized world Y in [0, 1] (0 = north, 1 = south). */
+    fun projectY(lat: Double): Double {
+        val clamped = lat.coerceIn(-MAX_LAT, MAX_LAT)
+        val sinLat = sin(clamped * PI / 180.0)
+        return 0.5 - ln((1.0 + sinLat) / (1.0 - sinLat)) / (4.0 * PI)
+    }
+
+    fun unproject(nx: Double, ny: Double): LatLon {
+        val lon = ((nx * 360.0 - 180.0 + 540.0) % 360.0) - 180.0
+        val n = PI * (1.0 - 2.0 * ny.coerceIn(0.0, 1.0))
+        val lat = atan(sinh(n)) * 180.0 / PI
+        return LatLon(lat, lon)
+    }
+
+    /** Metres represented by 1 screen pixel at [lat], continuous [zoom], and logical [tileSizePx]. */
+    fun metersPerPx(lat: Double, zoom: Double, tileSizePx: Double): Double {
+        val worldPx = tileSizePx * 2.0.pow(zoom)
+        return (EARTH_CIRCUMFERENCE_M * cos(lat.coerceIn(-MAX_LAT, MAX_LAT) * PI / 180.0)) / worldPx
+    }
+
+    /** Exact continuous zoom that fits [bounds] inside [widthPx] x [heightPx] with [paddingPx] margin. */
+    fun fitZoom(bounds: GeoBounds, widthPx: Double, heightPx: Double, tileSizePx: Double, paddingPx: Double): Double {
+        val spanNx = abs(projectX(bounds.ne.lon) - projectX(bounds.sw.lon)).coerceAtLeast(1e-7)
+        val spanNy = abs(projectY(bounds.sw.lat) - projectY(bounds.ne.lat)).coerceAtLeast(1e-7)
+        val availW = maxOf(64.0, widthPx - paddingPx * 2.0)
+        val availH = maxOf(64.0, heightPx - paddingPx * 2.0)
+        val zx = ln(availW / (spanNx * tileSizePx)) / ln(2.0)
+        val zy = ln(availH / (spanNy * tileSizePx)) / ln(2.0)
+        return minOf(zx, zy).coerceIn(2.0, 18.0)
+    }
+
+    /** Visual center LatLon in Mercator space for [bounds]. */
+    fun mercatorCenter(bounds: GeoBounds): LatLon {
+        val cx = (projectX(bounds.sw.lon) + projectX(bounds.ne.lon)) / 2.0
+        val cy = (projectY(bounds.sw.lat) + projectY(bounds.ne.lat)) / 2.0
+        return unproject(cx, cy)
     }
 }

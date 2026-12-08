@@ -3,19 +3,25 @@ package io.github.alazcelik.birdcall.ui.locate
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.view.MotionEvent
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculateCentroidSize
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,9 +33,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.OpenInFull
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,7 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +62,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -60,6 +70,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -68,31 +79,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.google.android.gms.common.ConnectionResult
-import com.google.android.gms.common.GoogleApiAvailability
-import com.google.android.gms.maps.CameraUpdateFactory
-import com.google.android.gms.maps.MapView
-import com.google.android.gms.maps.model.CameraPosition
-import com.google.android.gms.maps.model.Dash
-import com.google.android.gms.maps.model.Gap
-import com.google.android.gms.maps.model.LatLng
-import com.google.android.gms.maps.model.LatLngBounds
-import com.google.android.gms.maps.model.RoundCap
-import com.google.maps.android.compose.Circle
-import com.google.maps.android.compose.ComposeMapColorScheme
-import com.google.maps.android.compose.GoogleMap
-import com.google.maps.android.compose.MapProperties
-import com.google.maps.android.compose.MapType
-import com.google.maps.android.compose.MapUiSettings
-import com.google.maps.android.compose.MarkerComposable
-import com.google.maps.android.compose.Polyline
-import com.google.maps.android.compose.rememberCameraPositionState
-import com.google.maps.android.compose.rememberUpdatedMarkerState
-import io.github.alazcelik.birdcall.BuildConfig
 import io.github.alazcelik.birdcall.data.Bearing
 import io.github.alazcelik.birdcall.location.Fix
 import io.github.alazcelik.birdcall.location.Geo
@@ -102,25 +94,17 @@ import io.github.alazcelik.birdcall.location.LatLon
 import io.github.alazcelik.birdcall.ui.Fmt
 import io.github.alazcelik.birdcall.ui.theme.TabularNumbers
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.ln
 import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
-private enum class MapMode { GOOGLE, PLOT }
+private enum class MapMode { MAP, PLOT }
 
-private enum class MapLayer(val label: String, val mapType: MapType) {
-    HYBRID("Hybrid", MapType.HYBRID),
-    TERRAIN("Terrain", MapType.TERRAIN),
-    ROAD("Road", MapType.NORMAL),
-}
-
-internal fun canUseGoogleMap(context: Context): Boolean {
-    if (!BuildConfig.HAS_MAPS_API_KEY) return false
-    return runCatching {
-        GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
-    }.getOrDefault(false)
-}
+private const val TILE_MAP_MIN_ZOOM = 2.0
 
 private fun isOnline(context: Context): Boolean = runCatching {
     val cm = context.getSystemService(ConnectivityManager::class.java) ?: return true
@@ -136,22 +120,17 @@ fun LocateMapCard(
     fix: GpsFix?,
     heading: Heading?,
     targetName: String,
-    locationGranted: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val ctx = LocalContext.current
-    val googleAvailable = remember(ctx) { canUseGoogleMap(ctx) }
-    if (bearings.isEmpty() && !(googleAvailable && fix != null)) return
+    if (bearings.isEmpty() && fix == null) return
 
-    var mode by rememberSaveable {
-        mutableStateOf(if (googleAvailable && isOnline(ctx)) MapMode.GOOGLE else MapMode.PLOT)
-    }
-    val activeMode = if (googleAvailable) mode else MapMode.PLOT
-    var mapLayer by rememberSaveable { mutableStateOf(MapLayer.HYBRID) }
+    val ctx = LocalContext.current
+    var mode by rememberSaveable { mutableStateOf(MapMode.MAP) }
+    var style by rememberSaveable { mutableStateOf(TileMapStyle.HYBRID) }
     var expanded by rememberSaveable { mutableStateOf(false) }
-    var inlineFitTrigger by remember { mutableIntStateOf(0) }
-    val online = remember(ctx, googleAvailable, activeMode, expanded) {
-        if (googleAvailable) isOnline(ctx) else false
+    val online = remember(ctx, mode, style, expanded) { isOnline(ctx) }
+    val cycleStyle: () -> Unit = {
+        style = TileMapStyle.entries[(style.ordinal + 1) % TileMapStyle.entries.size]
     }
 
     Column(modifier = modifier) {
@@ -166,21 +145,17 @@ fun LocateMapCard(
                     .height(280.dp)
                     .clip(RoundedCornerShape(20.dp)),
             ) {
-                if (activeMode == MapMode.GOOGLE) {
-                    if (!expanded) {
-                        GoogleMapPane(
-                            bearings = bearings,
-                            result = result,
-                            fix = fix,
-                            heading = heading,
-                            targetName = targetName,
-                            locationGranted = locationGranted,
-                            mapLayer = mapLayer,
-                            fitTrigger = inlineFitTrigger,
-                            contentPadding = PaddingValues(bottom = if (!online) 32.dp else 0.dp),
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
+                if (mode == MapMode.MAP) {
+                    TileMapCanvas(
+                        bearings = bearings,
+                        result = result,
+                        fix = fix,
+                        heading = heading,
+                        style = style,
+                        online = online,
+                        interactive = false,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 } else {
                     OfflinePlotCanvas(
                         bearings = bearings,
@@ -192,27 +167,21 @@ fun LocateMapCard(
                     )
                 }
 
-                if (googleAvailable) {
-                    ModeTogglePill(
-                        mode = activeMode,
-                        onSelect = { mode = it },
-                        modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
-                    )
-                } else {
-                    OfflinePlotBadge(
-                        modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
-                    )
-                }
+                ModeTogglePill(
+                    mode = mode,
+                    onSelect = { mode = it },
+                    modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
+                )
 
                 Row(
                     modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (activeMode == MapMode.GOOGLE) {
+                    if (mode == MapMode.MAP) {
                         LayerCyclePill(
-                            layer = mapLayer,
-                            onClick = { mapLayer = MapLayer.entries[(mapLayer.ordinal + 1) % MapLayer.entries.size] },
+                            label = style.label,
+                            onClick = cycleStyle,
                         )
                     } else {
                         CompassRoseBadge()
@@ -221,21 +190,6 @@ fun LocateMapCard(
                         icon = Icons.Outlined.OpenInFull,
                         contentDescription = "Expand map",
                         onClick = { expanded = true },
-                    )
-                }
-
-                if (activeMode == MapMode.GOOGLE && !online) {
-                    OfflineTilesBanner(
-                        modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
-                    )
-                }
-
-                if (activeMode == MapMode.GOOGLE) {
-                    OverlayIconButton(
-                        icon = Icons.Outlined.CenterFocusStrong,
-                        contentDescription = "Fit bearings",
-                        onClick = { inlineFitTrigger++ },
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
                     )
                 }
             }
@@ -254,13 +208,11 @@ fun LocateMapCard(
             fix = fix,
             heading = heading,
             targetName = targetName,
-            locationGranted = locationGranted,
-            googleAvailable = googleAvailable,
             online = online,
-            mode = activeMode,
+            mode = mode,
             onSelectMode = { mode = it },
-            mapLayer = mapLayer,
-            onCycleLayer = { mapLayer = MapLayer.entries[(mapLayer.ordinal + 1) % MapLayer.entries.size] },
+            style = style,
+            onCycleStyle = cycleStyle,
             onDismiss = { expanded = false },
         )
     }
@@ -273,16 +225,13 @@ private fun FullscreenMapDialog(
     fix: GpsFix?,
     heading: Heading?,
     targetName: String,
-    locationGranted: Boolean,
-    googleAvailable: Boolean,
     online: Boolean,
     mode: MapMode,
     onSelectMode: (MapMode) -> Unit,
-    mapLayer: MapLayer,
-    onCycleLayer: () -> Unit,
+    style: TileMapStyle,
+    onCycleStyle: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var dialogFitTrigger by remember { mutableIntStateOf(0) }
     val summary = remember(result, fix, bearings.size) {
         when {
             result is Fix.Ok && fix != null ->
@@ -329,11 +278,9 @@ private fun FullscreenMapDialog(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        if (googleAvailable) {
-                            ModeTogglePill(mode = mode, onSelect = onSelectMode, compact = true)
-                            if (mode == MapMode.GOOGLE) {
-                                LayerCyclePill(layer = mapLayer, onClick = onCycleLayer, compact = true)
-                            }
+                        ModeTogglePill(mode = mode, onSelect = onSelectMode, compact = true)
+                        if (mode == MapMode.MAP) {
+                            LayerCyclePill(label = style.label, onClick = onCycleStyle, compact = true)
                         }
                         IconButton(onClick = onDismiss) {
                             Icon(Icons.Outlined.Close, "Close")
@@ -342,29 +289,16 @@ private fun FullscreenMapDialog(
                 }
 
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (mode == MapMode.GOOGLE) {
-                        GoogleMapPane(
+                    if (mode == MapMode.MAP) {
+                        TileMapCanvas(
                             bearings = bearings,
                             result = result,
                             fix = fix,
                             heading = heading,
-                            targetName = targetName,
-                            locationGranted = locationGranted,
-                            mapLayer = mapLayer,
-                            fitTrigger = dialogFitTrigger,
-                            contentPadding = PaddingValues(bottom = if (!online) 36.dp else 0.dp),
+                            style = style,
+                            online = online,
+                            interactive = true,
                             modifier = Modifier.fillMaxSize(),
-                        )
-                        if (!online) {
-                            OfflineTilesBanner(
-                                modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
-                            )
-                        }
-                        OverlayIconButton(
-                            icon = Icons.Outlined.CenterFocusStrong,
-                            contentDescription = "Fit bearings",
-                            onClick = { dialogFitTrigger++ },
-                            modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
                         )
                     } else {
                         OfflinePlotCanvas(
@@ -395,191 +329,555 @@ private fun FullscreenMapDialog(
     }
 }
 
-@Suppress("COMPOSE_APPLIER_CALL_MISMATCH")
 @Composable
-private fun GoogleMapPane(
+private fun TileMapCanvas(
     bearings: List<Bearing>,
     result: Fix,
     fix: GpsFix?,
     heading: Heading?,
-    targetName: String,
-    locationGranted: Boolean,
-    mapLayer: MapLayer,
-    fitTrigger: Int,
-    contentPadding: PaddingValues = PaddingValues(0.dp),
+    style: TileMapStyle,
+    online: Boolean,
+    interactive: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val ctx = LocalContext.current
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val isDark = isSystemInDarkTheme()
+
+    val plotBgColor = if (isDark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLowest
+    val outlineVariant = MaterialTheme.colorScheme.outlineVariant
+    val primary = MaterialTheme.colorScheme.primary
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val outline = MaterialTheme.colorScheme.outline
+    val awayFg = MaterialTheme.colorScheme.surfaceContainerLowest
+
+    val tileCache = remember(ctx) { TileCache.shared(ctx) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    var tileRevision by remember { mutableIntStateOf(0) }
+
     val bounds = remember(bearings, result, fix) { LocateMapGeometry.computeBounds(bearings, result, fix) }
     val rays = remember(bearings, result) { LocateMapGeometry.buildRays(bearings, result) }
-    val cameraPositionState = rememberCameraPositionState {
-        bounds?.let {
-            position = CameraPosition.fromLatLngZoom(
-                LatLng(it.center.lat, it.center.lon),
-                LocateMapGeometry.estimateZoom(it),
-            )
-        }
-    }
-    var mapLoaded by remember { mutableStateOf(false) }
-    val paddingPx = with(LocalDensity.current) { 48.dp.roundToPx() }
+    var fitTrigger by remember { mutableIntStateOf(0) }
     val fitKey = remember(bearings, result, bearings.isEmpty() && fix != null) {
         Triple(bearings.map { it.id }, result, bearings.isEmpty() && fix != null)
     }
 
-    LaunchedEffect(mapLoaded, fitKey, fitTrigger) {
-        if (!mapLoaded) return@LaunchedEffect
-        val b = bounds ?: return@LaunchedEffect
-        runCatching {
-            val llb = LatLngBounds(LatLng(b.sw.lat, b.sw.lon), LatLng(b.ne.lat, b.ne.lon))
-            cameraPositionState.animate(CameraUpdateFactory.newLatLngBounds(llb, paddingPx), 450)
+    BoxWithConstraints(modifier = modifier) {
+        val widthPx = constraints.maxWidth.coerceAtLeast(1).toDouble()
+        val heightPx = constraints.maxHeight.coerceAtLeast(1).toDouble()
+        val tileSizePx = with(density) { 256.dp.toPx().toDouble() }
+        val paddingPx = with(density) { (if (interactive) 56.dp else 40.dp).toPx().toDouble() }
+        val maxZoom = style.maxTileZoom.toDouble().coerceAtLeast(TILE_MAP_MIN_ZOOM)
+
+        fun wrapNx(nx: Double): Double = ((nx % 1.0) + 1.0) % 1.0
+
+        fun clampNy(ny: Double, z: Double): Double {
+            val worldPx = tileSizePx * 2.0.pow(z)
+            val halfH = (heightPx / (2.0 * worldPx)).coerceAtMost(0.4999)
+            return ny.coerceIn(halfH, 1.0 - halfH)
         }
-    }
 
-    val properties = remember(mapLayer, locationGranted) {
-        MapProperties(
-            mapType = mapLayer.mapType,
-            isMyLocationEnabled = locationGranted,
-        )
-    }
-    val uiSettings = remember {
-        MapUiSettings(
-            compassEnabled = true,
-            zoomControlsEnabled = false,
-            mapToolbarEnabled = false,
-            myLocationButtonEnabled = false,
-        )
-    }
-    val dashedPattern = remember { listOf(Dash(18f), Gap(12f)) }
-    val roundCap = remember { RoundCap() }
-    val primary = MaterialTheme.colorScheme.primary
-    val onPrimary = MaterialTheme.colorScheme.onPrimary
-    val awayBg = MaterialTheme.colorScheme.outline
-    val awayFg = MaterialTheme.colorScheme.surfaceContainerLowest
+        var centerNx by remember {
+            mutableDoubleStateOf(
+                bounds?.let { wrapNx(WebMercator.projectX(WebMercator.mercatorCenter(it).lon)) } ?: 0.5,
+            )
+        }
+        var zoom by remember {
+            mutableDoubleStateOf(
+                bounds?.let {
+                    WebMercator.fitZoom(it, widthPx, heightPx, tileSizePx, paddingPx)
+                        .coerceIn(TILE_MAP_MIN_ZOOM, maxZoom)
+                } ?: 15.0.coerceAtMost(maxZoom),
+            )
+        }
+        var centerNy by remember {
+            mutableDoubleStateOf(
+                bounds?.let { clampNy(WebMercator.projectY(WebMercator.mercatorCenter(it).lat), zoom) } ?: 0.5,
+            )
+        }
 
-    GoogleMap(
-        modifier = modifier,
-        cameraPositionState = cameraPositionState,
-        properties = properties,
-        uiSettings = uiSettings,
-        contentPadding = contentPadding,
-        mapColorScheme = ComposeMapColorScheme.FOLLOW_SYSTEM,
-        onMapLoaded = { mapLoaded = true },
-        mapViewFactory = { ctx, opts ->
-            object : MapView(ctx, opts) {
-                override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-                    when (ev.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> parent?.requestDisallowInterceptTouchEvent(true)
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> parent?.requestDisallowInterceptTouchEvent(false)
-                    }
-                    return super.dispatchTouchEvent(ev)
-                }
-            }
-        },
-    ) {
-        rays.forEach { ray ->
-            key(ray.bearing.id, ray.number, ray.pointsAway) {
-                val points = remember(ray.origin, ray.end) {
-                    listOf(LatLng(ray.origin.lat, ray.origin.lon), LatLng(ray.end.lat, ray.end.lon))
-                }
-                val pattern = if (ray.bearing.manual || ray.pointsAway) dashedPattern else null
-                Polyline(
-                    points = points,
-                    color = Color(0xBB111814),
-                    width = 11f,
-                    geodesic = true,
-                    startCap = roundCap,
-                    endCap = roundCap,
-                    pattern = pattern,
-                    zIndex = 1f,
-                )
-                Polyline(
-                    points = points,
-                    color = if (ray.pointsAway) Color(0xFFB0BEC5) else Color(0xFFFFCA28),
-                    width = 6f,
-                    geodesic = true,
-                    startCap = roundCap,
-                    endCap = roundCap,
-                    pattern = pattern,
-                    zIndex = 2f,
-                )
-                val badgeBg = if (ray.pointsAway) awayBg else primary
-                val badgeFg = if (ray.pointsAway) awayFg else onPrimary
-                MarkerComposable(
-                    keys = arrayOf<Any>(ray.bearing.id, ray.number, ray.pointsAway),
-                    state = rememberUpdatedMarkerState(LatLng(ray.origin.lat, ray.origin.lon)),
-                    anchor = Offset(0.5f, 0.5f),
-                    title = "Bearing #${ray.number} · ${ray.bearing.bearingDeg.roundToInt()}° ${Fmt.cardinal(ray.bearing.bearingDeg)}",
-                    snippet = "${Fmt.time(ray.bearing.timeMs)} · ±${ray.bearing.accuracyM.roundToInt()} m",
-                    zIndex = 4f,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .background(badgeBg, CircleShape)
-                            .border(2.dp, Color.White, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = ray.number.toString(),
-                            color = badgeFg,
-                            fontSize = 11.sp,
-                            lineHeight = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                        )
-                    }
-                }
+        fun fitToBounds() {
+            val b = bounds ?: return
+            val c = WebMercator.mercatorCenter(b)
+            val z = WebMercator.fitZoom(b, widthPx, heightPx, tileSizePx, paddingPx)
+                .coerceIn(TILE_MAP_MIN_ZOOM, maxZoom)
+            zoom = z
+            centerNx = wrapNx(WebMercator.projectX(c.lon))
+            centerNy = clampNy(WebMercator.projectY(c.lat), z)
+        }
+
+        LaunchedEffect(fitKey, fitTrigger, widthPx.toInt(), heightPx.toInt()) {
+            fitToBounds()
+        }
+
+        LaunchedEffect(maxZoom) {
+            if (zoom > maxZoom) {
+                zoom = maxZoom
+                centerNy = clampNy(centerNy, maxZoom)
             }
         }
 
-        if (fix != null && heading != null) {
-            val aimLenM = if (result is Fix.Ok) {
-                Geo.distanceM(fix.latLon, result.position).coerceIn(120.0, 1200.0)
+        fun applyTransform(centroid: Offset, pan: Offset, zoomChange: Float) {
+            val oldZoom = zoom
+            val zoomDelta = if (zoomChange > 0f && zoomChange.isFinite()) {
+                ln(zoomChange.toDouble()) / ln(2.0)
             } else {
-                250.0
+                0.0
             }
-            val aimEnd = Geo.destination(fix.latLon, heading.trueDeg, aimLenM)
-            Polyline(
-                points = listOf(LatLng(fix.lat, fix.lon), LatLng(aimEnd.lat, aimEnd.lon)),
-                color = Color(0xCC4FC3F7),
-                width = 5f,
-                geodesic = true,
-                startCap = roundCap,
-                endCap = roundCap,
-                pattern = dashedPattern,
-                zIndex = 1.5f,
-            )
+            val nextZoom = (oldZoom + zoomDelta).coerceIn(TILE_MAP_MIN_ZOOM, maxZoom)
+            val worldPxOld = tileSizePx * 2.0.pow(oldZoom)
+            val worldPxNew = tileSizePx * 2.0.pow(nextZoom)
+            val wx = centerNx + (centroid.x.toDouble() - pan.x.toDouble() - widthPx / 2.0) / worldPxOld
+            val wy = centerNy + (centroid.y.toDouble() - pan.y.toDouble() - heightPx / 2.0) / worldPxOld
+            zoom = nextZoom
+            centerNx = wrapNx(wx - (centroid.x.toDouble() - widthPx / 2.0) / worldPxNew)
+            centerNy = clampNy(wy - (centroid.y.toDouble() - heightPx / 2.0) / worldPxNew, nextZoom)
         }
 
-        if (result is Fix.Ok) {
-            val pos = result.position
-            val estLatLng = LatLng(pos.lat, pos.lon)
-            val spreadRounded = max(5, result.spreadM.roundToInt())
-            Circle(
-                center = estLatLng,
-                radius = max(5.0, result.spreadM),
-                fillColor = Color(0xFFE53935).copy(alpha = 0.22f),
-                strokeColor = Color(0xFFE53935),
-                strokeWidth = 5f,
-                zIndex = 3f,
-            )
-            MarkerComposable(
-                keys = arrayOf<Any>("est", targetName, result.spreadM.roundToInt()),
-                state = rememberUpdatedMarkerState(estLatLng),
-                anchor = Offset(0.5f, 0.5f),
-                title = targetName,
-                snippet = "${Fmt.coords(pos.lat, pos.lon)} · ±$spreadRounded m",
-                zIndex = 5f,
-            ) {
-                Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        val r = size.minDimension / 2f
-                        drawCircle(Color.White, radius = r)
-                        drawCircle(Color(0xFFE53935), radius = r - 2.dp.toPx(), style = Stroke(width = 2.dp.toPx()))
-                        drawCircle(Color(0xFFE53935), radius = 3.5.dp.toPx())
+        val gestureModifier = Modifier
+            .pointerInput(widthPx, heightPx, maxZoom, tileSizePx) {
+                val touchSlop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    var panSum = Offset.Zero
+                    var zoomSum = 1f
+                    var pastTouchSlop = false
+
+                    do {
+                        val event = awaitPointerEvent()
+                        val canceled = event.changes.any { it.isConsumed }
+                        if (!canceled) {
+                            val zoomChange = event.calculateZoom()
+                            val panChange = event.calculatePan()
+                            val pointerCount = event.changes.count { it.pressed }
+
+                            if (!pastTouchSlop) {
+                                zoomSum *= zoomChange
+                                panSum += panChange
+                                val centroidSize = event.calculateCentroidSize(useCurrent = false)
+                                val zoomMotion = abs(1f - zoomSum) * centroidSize
+                                val panMotion = panSum.getDistance()
+                                if (pointerCount > 1 || zoomMotion > touchSlop || panMotion >= touchSlop * 0.75f) {
+                                    pastTouchSlop = true
+                                }
+                            }
+
+                            if (pastTouchSlop) {
+                                val centroid = event.calculateCentroid(useCurrent = true)
+                                if (centroid != Offset.Unspecified && (zoomChange != 1f || panChange != Offset.Zero)) {
+                                    applyTransform(centroid, panChange, zoomChange)
+                                }
+                                event.changes.forEach { change ->
+                                    if (change.positionChanged()) {
+                                        change.consume()
+                                    }
+                                }
+                            }
+                        }
+                    } while (!canceled && event.changes.any { it.pressed })
+                }
+            }
+            .pointerInput(widthPx, heightPx, maxZoom, tileSizePx) {
+                detectTapGestures(
+                    onDoubleTap = { tapOffset ->
+                        val nextZoom = (zoom + 1.0).coerceIn(TILE_MAP_MIN_ZOOM, maxZoom)
+                        if (nextZoom != zoom) {
+                            val worldPxOld = tileSizePx * 2.0.pow(zoom)
+                            val worldPxNew = tileSizePx * 2.0.pow(nextZoom)
+                            val wx = centerNx + (tapOffset.x.toDouble() - widthPx / 2.0) / worldPxOld
+                            val wy = centerNy + (tapOffset.y.toDouble() - heightPx / 2.0) / worldPxOld
+                            zoom = nextZoom
+                            centerNx = wrapNx(wx - (tapOffset.x.toDouble() - widthPx / 2.0) / worldPxNew)
+                            centerNy = clampNy(wy - (tapOffset.y.toDouble() - heightPx / 2.0) / worldPxNew, nextZoom)
+                        }
+                    },
+                )
+            }
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .clipToBounds()
+                .then(gestureModifier),
+        ) {
+            if (tileRevision < 0 || size.width <= 1f || size.height <= 1f) return@Canvas
+
+            val worldPx = tileSizePx * 2.0.pow(zoom)
+
+            fun worldToScreen(nx: Double, ny: Double): Offset {
+                var dx = nx - centerNx
+                if (dx > 0.5) dx -= 1.0
+                if (dx < -0.5) dx += 1.0
+                return Offset(
+                    x = (widthPx / 2.0 + dx * worldPx).toFloat(),
+                    y = (heightPx / 2.0 + (ny - centerNy) * worldPx).toFloat(),
+                )
+            }
+
+            // 1. Background & faint fallback grid
+            val bg = if (style.darkBackground) Color(0xFF141B17) else plotBgColor
+            drawRect(bg)
+
+            val fallbackGridColor = outlineVariant.copy(alpha = if (style.darkBackground) 0.14f else 0.30f)
+            val gridSpacingPx = 64.dp.toPx()
+            val offX = (((widthPx / 2.0 - centerNx * worldPx) % gridSpacingPx) + gridSpacingPx) % gridSpacingPx
+            val offY = (((heightPx / 2.0 - centerNy * worldPx) % gridSpacingPx) + gridSpacingPx) % gridSpacingPx
+            var gx = offX.toFloat()
+            while (gx <= size.width) {
+                drawLine(fallbackGridColor, Offset(gx, 0f), Offset(gx, size.height), strokeWidth = 1.dp.toPx())
+                gx += gridSpacingPx
+            }
+            var gy = offY.toFloat()
+            while (gy <= size.height) {
+                drawLine(fallbackGridColor, Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1.dp.toPx())
+                gy += gridSpacingPx
+            }
+
+            // 2. Raster tile layers
+            val leftNx = centerNx - widthPx / (2.0 * worldPx)
+            val rightNx = centerNx + widthPx / (2.0 * worldPx)
+            val topNy = centerNy - heightPx / (2.0 * worldPx)
+            val bottomNy = centerNy + heightPx / (2.0 * worldPx)
+
+            for (layer in style.layers) {
+                val tileZ = floor(zoom).toInt().coerceIn(layer.minZoom, layer.maxZoom)
+                val n = 1 shl tileZ
+                val tilePxAtZ = worldPx / n.toDouble()
+                val txMin = floor(leftNx * n).toInt()
+                val txMax = floor(rightNx * n).toInt()
+                val tyMin = floor(topNy * n).toInt()
+                val tyMax = floor(bottomNy * n).toInt()
+
+                for (ty in tyMin..tyMax) {
+                    if (ty !in 0 until n) continue
+                    val top = heightPx / 2.0 + ((ty.toDouble() / n.toDouble()) - centerNy) * worldPx
+                    val bottom = top + tilePxAtZ
+                    val dstY = floor(top).toInt()
+                    val dstH = (ceil(bottom).toInt() - dstY).coerceAtLeast(1)
+
+                    for (tx in txMin..txMax) {
+                        val left = widthPx / 2.0 + ((tx.toDouble() / n.toDouble()) - centerNx) * worldPx
+                        val right = left + tilePxAtZ
+                        val dstX = floor(left).toInt()
+                        val dstW = (ceil(right).toInt() - dstX).coerceAtLeast(1)
+                        val wrappedTx = ((tx % n) + n) % n
+                        val key = TileKey(layer, tileZ, wrappedTx, ty)
+                        val bmp = tileCache.getMemory(key)
+                        if (bmp != null) {
+                            drawImage(
+                                image = bmp,
+                                srcOffset = IntOffset.Zero,
+                                srcSize = IntSize(bmp.width, bmp.height),
+                                dstOffset = IntOffset(dstX, dstY),
+                                dstSize = IntSize(dstW, dstH),
+                                filterQuality = FilterQuality.Medium,
+                            )
+                        } else {
+                            tileCache.request(key) {
+                                mainHandler.post { tileRevision++ }
+                            }
+                            if (!layer.isOverlay) {
+                                tileCache.findParentFallback(key)?.let { fb ->
+                                    drawImage(
+                                        image = fb.bitmap,
+                                        srcOffset = IntOffset(fb.srcX, fb.srcY),
+                                        srcSize = IntSize(fb.srcW, fb.srcH),
+                                        dstOffset = IntOffset(dstX, dstY),
+                                        dstSize = IntSize(dstW, dstH),
+                                        filterQuality = FilterQuality.Medium,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
+
+            // 3. Vector overlays
+            val centerLat = WebMercator.unproject(centerNx, centerNy).lat
+            val pxPerM = (1.0 / WebMercator.metersPerPx(centerLat, zoom, tileSizePx).coerceAtLeast(1e-6)).toFloat()
+
+            val casingColor = if (style.darkBackground) Color(0xBB0D1310) else Color.White.copy(alpha = 0.88f)
+            val activeRayColor = if (style.darkBackground) Color(0xFFFFCA28) else Color(0xFF1F5B33)
+            val awayRayColor = if (style.darkBackground) Color(0xFFB0BEC5) else Color(0xFF607D8B)
+            val aimColor = if (style.darkBackground) Color(0xFF4FC3F7) else Color(0xFF0277BD)
+            val uncertaintyColor = if (style.darkBackground) Color(0xFFFF5252) else Color(0xFFD32F2F)
+            val pillBgColor = if (style.darkBackground) Color(0xEB141B17) else Color.White.copy(alpha = 0.94f)
+
+            // 3a. GPS accuracy halo + heading cone + dashed aim line
+            val youScreen = fix?.let { worldToScreen(WebMercator.projectX(it.lon), WebMercator.projectY(it.lat)) }
+            if (fix != null && youScreen != null) {
+                val accPx = max(10.dp.toPx(), fix.accuracyM * pxPerM)
+                drawCircle(
+                    color = tertiary.copy(alpha = if (style.darkBackground) 0.22f else 0.14f),
+                    radius = accPx,
+                    center = youScreen,
+                )
+                if (heading != null) {
+                    val wedgeR = 52.dp.toPx()
+                    drawArc(
+                        color = (if (style.darkBackground) aimColor else tertiary).copy(alpha = 0.26f),
+                        startAngle = heading.trueDeg.toFloat() - 90f - 14f,
+                        sweepAngle = 28f,
+                        useCenter = true,
+                        topLeft = Offset(youScreen.x - wedgeR, youScreen.y - wedgeR),
+                        size = Size(wedgeR * 2f, wedgeR * 2f),
+                    )
+                    val aimLenM = if (result is Fix.Ok) {
+                        Geo.distanceM(fix.latLon, result.position).coerceIn(120.0, 1200.0)
+                    } else {
+                        250.0
+                    }
+                    val aimEnd = Geo.destination(fix.latLon, heading.trueDeg, aimLenM)
+                    val aimEndScreen = worldToScreen(WebMercator.projectX(aimEnd.lon), WebMercator.projectY(aimEnd.lat))
+                    val aimDash = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))
+                    drawLine(
+                        color = casingColor,
+                        start = youScreen,
+                        end = aimEndScreen,
+                        strokeWidth = 3.6.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        pathEffect = aimDash,
+                    )
+                    drawLine(
+                        color = aimColor.copy(alpha = 0.92f),
+                        start = youScreen,
+                        end = aimEndScreen,
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        pathEffect = aimDash,
+                    )
+                }
+            }
+
+            // 3b. Cased bearing rays + directional chevrons
+            val rayDash = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 5.dp.toPx()))
+            rays.forEach { ray ->
+                val start = worldToScreen(WebMercator.projectX(ray.origin.lon), WebMercator.projectY(ray.origin.lat))
+                val end = worldToScreen(WebMercator.projectX(ray.end.lon), WebMercator.projectY(ray.end.lat))
+                val dash = if (ray.bearing.manual || ray.pointsAway) rayDash else null
+                drawLine(
+                    color = casingColor,
+                    start = start,
+                    end = end,
+                    strokeWidth = 4.6.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    pathEffect = dash,
+                )
+                val rayColor = if (ray.pointsAway) awayRayColor else activeRayColor
+                drawLine(
+                    color = rayColor,
+                    start = start,
+                    end = end,
+                    strokeWidth = 2.4.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    pathEffect = dash,
+                )
+
+                val dx = end.x - start.x
+                val dy = end.y - start.y
+                val segLenPx = hypot(dx, dy)
+                if (segLenPx > 28.dp.toPx()) {
+                    val clip = clipToRect(start, end, 0f, 0f, size.width, size.height)
+                    if (clip != null) {
+                        val (t0, t1) = clip
+                        val t = when {
+                            t0 == 0f && t1 == 1f ->
+                                if (segLenPx < 120.dp.toPx()) (56.dp.toPx() / segLenPx).coerceAtMost(0.65f) else 0.48f
+                            (t1 - t0) * segLenPx > 36.dp.toPx() ->
+                                t0 + (t1 - t0) * 0.48f
+                            else -> -1f
+                        }
+                        if (t > 0f) {
+                            val ux = dx / segLenPx
+                            val uy = dy / segLenPx
+                            val px = -uy
+                            val py = ux
+                            val c = Offset(start.x + dx * t, start.y + dy * t)
+                            val arrowSize = 5.dp.toPx()
+                            val wingSpread = 4.2.dp.toPx()
+                            val chevron = Path().apply {
+                                moveTo(c.x - ux * arrowSize + px * wingSpread, c.y - uy * arrowSize + py * wingSpread)
+                                lineTo(c.x + ux * arrowSize * 0.6f, c.y + uy * arrowSize * 0.6f)
+                                lineTo(c.x - ux * arrowSize - px * wingSpread, c.y - uy * arrowSize - py * wingSpread)
+                            }
+                            drawPath(
+                                path = chevron,
+                                color = casingColor,
+                                style = Stroke(width = 3.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                            )
+                            drawPath(
+                                path = chevron,
+                                color = rayColor,
+                                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3c. Uncertainty circle + reticle + ±... m callout outside spreadR
+            if (result is Fix.Ok) {
+                val estScreen = worldToScreen(WebMercator.projectX(result.position.lon), WebMercator.projectY(result.position.lat))
+                val spreadR = max(14.dp.toPx(), result.spreadM.toFloat() * pxPerM)
+                drawCircle(
+                    color = uncertaintyColor.copy(alpha = if (style.darkBackground) 0.22f else 0.16f),
+                    radius = spreadR,
+                    center = estScreen,
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.85f),
+                    radius = spreadR,
+                    center = estScreen,
+                    style = Stroke(width = 3.6.dp.toPx()),
+                )
+                drawCircle(
+                    color = uncertaintyColor,
+                    radius = spreadR,
+                    center = estScreen,
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+
+                val tickIn = 7.5.dp.toPx()
+                val tickOut = 12.5.dp.toPx()
+                drawLine(Color.White, Offset(estScreen.x, estScreen.y - tickIn), Offset(estScreen.x, estScreen.y - tickOut), strokeWidth = 3.2.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(Color.White, Offset(estScreen.x, estScreen.y + tickIn), Offset(estScreen.x, estScreen.y + tickOut), strokeWidth = 3.2.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(Color.White, Offset(estScreen.x - tickIn, estScreen.y), Offset(estScreen.x - tickOut, estScreen.y), strokeWidth = 3.2.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(Color.White, Offset(estScreen.x + tickIn, estScreen.y), Offset(estScreen.x + tickOut, estScreen.y), strokeWidth = 3.2.dp.toPx(), cap = StrokeCap.Round)
+
+                drawLine(uncertaintyColor, Offset(estScreen.x, estScreen.y - tickIn), Offset(estScreen.x, estScreen.y - tickOut), strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(uncertaintyColor, Offset(estScreen.x, estScreen.y + tickIn), Offset(estScreen.x, estScreen.y + tickOut), strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(uncertaintyColor, Offset(estScreen.x - tickIn, estScreen.y), Offset(estScreen.x - tickOut, estScreen.y), strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(uncertaintyColor, Offset(estScreen.x + tickIn, estScreen.y), Offset(estScreen.x + tickOut, estScreen.y), strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round)
+
+                drawCircle(Color.White, radius = 7.dp.toPx(), center = estScreen)
+                drawCircle(uncertaintyColor, radius = 4.5.dp.toPx(), center = estScreen)
+
+                if (estScreen.x in -40f..(size.width + 40f) && estScreen.y in -40f..(size.height + 40f)) {
+                    val estLabel = "±${max(5, result.spreadM.roundToInt())} m"
+                    val estLayout = measurer.measure(
+                        estLabel,
+                        TextStyle(
+                            color = uncertaintyColor,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                    )
+                    val hPad = 7.dp.toPx()
+                    val vPad = 3.dp.toPx()
+                    val pillW = estLayout.size.width + hPad * 2f
+                    val pillH = estLayout.size.height + vPad * 2f
+                    val safeTop = 52.dp.toPx()
+                    val safeBottom = size.height - 56.dp.toPx()
+                    val offsetFromCircle = max(16.dp.toPx(), spreadR + 5.dp.toPx())
+                    val rawY = estScreen.y - offsetFromCircle - pillH
+                    val preferredY = if (rawY >= safeTop) rawY else estScreen.y + offsetFromCircle
+                    val pillY = preferredY.coerceIn(
+                        safeTop,
+                        max(safeTop, safeBottom - pillH),
+                    )
+                    val rightMargin = if (pillY > size.height - 130.dp.toPx()) 56.dp.toPx() else 10.dp.toPx()
+                    val pillX = (estScreen.x - pillW / 2f).coerceIn(
+                        10.dp.toPx(),
+                        max(10.dp.toPx(), size.width - pillW - rightMargin),
+                    )
+                    drawRoundRect(
+                        color = pillBgColor,
+                        topLeft = Offset(pillX, pillY),
+                        size = Size(pillW, pillH),
+                        cornerRadius = CornerRadius(pillH / 2f),
+                    )
+                    drawRoundRect(
+                        color = uncertaintyColor.copy(alpha = 0.55f),
+                        topLeft = Offset(pillX, pillY),
+                        size = Size(pillW, pillH),
+                        cornerRadius = CornerRadius(pillH / 2f),
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+                    drawText(estLayout, topLeft = Offset(pillX + hPad, pillY + vPad))
+                }
+            }
+
+            // 3d. Your blue dot
+            if (youScreen != null) {
+                drawCircle(Color.White, radius = 9.dp.toPx(), center = youScreen)
+                drawCircle(tertiary, radius = 6.5.dp.toPx(), center = youScreen)
+            }
+
+            // 3e. Numbered observer pins
+            val pinRadius = 11.dp.toPx()
+            val pinStroke = 2.dp.toPx()
+            rays.forEach { ray ->
+                val pinCenter = worldToScreen(WebMercator.projectX(ray.origin.lon), WebMercator.projectY(ray.origin.lat))
+                val pinFill = if (ray.pointsAway) outline else primary
+                val pinTextColor = if (ray.pointsAway) awayFg else onPrimary
+                drawCircle(pinFill, radius = pinRadius, center = pinCenter)
+                drawCircle(Color.White, radius = pinRadius, center = pinCenter, style = Stroke(width = pinStroke))
+                val labelLayout = measurer.measure(
+                    ray.number.toString(),
+                    TextStyle(
+                        color = pinTextColor,
+                        fontSize = 11.dp.toSp(),
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+                drawText(
+                    labelLayout,
+                    topLeft = Offset(
+                        pinCenter.x - labelLayout.size.width / 2f,
+                        pinCenter.y - labelLayout.size.height / 2f,
+                    ),
+                )
+            }
         }
+
+        // Bottom-start overlay: live scale bar + attribution pill
+        val centerLat = WebMercator.unproject(centerNx, centerNy).lat
+        val metersPerPx = WebMercator.metersPerPx(centerLat, zoom, tileSizePx).coerceAtLeast(1e-6)
+        val visibleWidthM = widthPx * metersPerPx
+        val barM = LocateMapGeometry.niceScaleBarM(visibleWidthM)
+        val barPx = (barM / metersPerPx).toFloat().coerceIn(18f, max(18f, widthPx.toFloat() * 0.42f))
+        val barWidthDp = with(density) { barPx.toDp() }
+        val overlayPad = if (interactive) 12.dp else 10.dp
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = overlayPad, bottom = overlayPad, end = overlayPad + 48.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            ScaleBarPill(
+                barWidthDp = barWidthDp,
+                label = LocateMapGeometry.formatMeters(barM),
+            )
+            AttributionPill(
+                text = if (online) style.attribution else "${style.attribution} · Offline",
+            )
+        }
+
+        // Bottom-end overlay: compact vertical control stack (+, -, Fit)
+        MapControlStack(
+            canZoomIn = zoom < maxZoom - 0.01,
+            canZoomOut = zoom > TILE_MAP_MIN_ZOOM + 0.01,
+            canFit = bounds != null,
+            onZoomIn = {
+                val nextZoom = (zoom + 1.0).coerceIn(TILE_MAP_MIN_ZOOM, maxZoom)
+                zoom = nextZoom
+                centerNy = clampNy(centerNy, nextZoom)
+            },
+            onZoomOut = {
+                val nextZoom = (zoom - 1.0).coerceIn(TILE_MAP_MIN_ZOOM, maxZoom)
+                zoom = nextZoom
+                centerNy = clampNy(centerNy, nextZoom)
+            },
+            onFit = { fitTrigger++ },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(overlayPad),
+        )
     }
 }
 
@@ -1019,7 +1317,7 @@ private fun ModeTogglePill(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            listOf(MapMode.GOOGLE to "Map", MapMode.PLOT to "Plot").forEach { (m, label) ->
+            listOf(MapMode.MAP to "Map", MapMode.PLOT to "Plot").forEach { (m, label) ->
                 val selected = mode == m
                 Text(
                     text = label,
@@ -1037,25 +1335,8 @@ private fun ModeTogglePill(
 }
 
 @Composable
-private fun OfflinePlotBadge(modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-    ) {
-        Text(
-            text = "Offline plot",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-        )
-    }
-}
-
-@Composable
 private fun LayerCyclePill(
-    layer: MapLayer,
+    label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
@@ -1069,7 +1350,7 @@ private fun LayerCyclePill(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
     ) {
         Text(
-            text = layer.label,
+            text = label,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(horizontal = if (compact) 10.dp else 12.dp, vertical = 7.dp),
@@ -1104,18 +1385,95 @@ private fun OverlayIconButton(
 }
 
 @Composable
-private fun OfflineTilesBanner(modifier: Modifier = Modifier) {
+private fun AttributionPill(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
     Surface(
         modifier = modifier,
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.84f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
     ) {
         Text(
-            text = "Offline — cached tiles only",
-            style = MaterialTheme.typography.labelSmall,
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, lineHeight = 12.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+        )
+    }
+}
+
+@Composable
+private fun MapControlStack(
+    canZoomIn: Boolean,
+    canZoomOut: Boolean,
+    canFit: Boolean,
+    onZoomIn: () -> Unit,
+    onZoomOut: () -> Unit,
+    onFit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+        shadowElevation = 3.dp,
+        border = BorderStroke(1.dp, dividerColor),
+    ) {
+        Column(
+            modifier = Modifier.clip(RoundedCornerShape(18.dp)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            MapControlButton(
+                icon = Icons.Outlined.Add,
+                contentDescription = "Zoom in",
+                enabled = canZoomIn,
+                onClick = onZoomIn,
+            )
+            HorizontalDivider(modifier = Modifier.width(24.dp), color = dividerColor)
+            MapControlButton(
+                icon = Icons.Outlined.Remove,
+                contentDescription = "Zoom out",
+                enabled = canZoomOut,
+                onClick = onZoomOut,
+            )
+            HorizontalDivider(modifier = Modifier.width(24.dp), color = dividerColor)
+            MapControlButton(
+                icon = Icons.Outlined.CenterFocusStrong,
+                contentDescription = "Fit bearings",
+                enabled = canFit,
+                onClick = onFit,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MapControlButton(
+    icon: ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+            },
+            modifier = Modifier.size(18.dp),
         )
     }
 }

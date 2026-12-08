@@ -26,8 +26,9 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # SDK is preinstalled on ubuntu-latest; this also accepts licences.
-      - uses: android-actions/setup-android@v3
+      # SDK is preinstalled on ubuntu-latest; Gradle downloads needed platforms/build-tools once licences are accepted.
+      - name: Accept Android SDK licences
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -49,7 +50,6 @@ jobs:
 
       - name: Test and build
         env:
-          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}

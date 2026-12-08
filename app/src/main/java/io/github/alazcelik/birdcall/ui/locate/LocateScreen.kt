@@ -206,7 +206,15 @@ fun LocateScreen(initialSpecies: Int?, entryId: Long?, onBack: (() -> Unit)?) {
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
-            item { LocateMapCard(bearings, result, fix, heading, target!!.name, locGranted) }
+            item {
+                LocateMapCard(
+                    bearings = bearings,
+                    result = result,
+                    fix = fix,
+                    heading = heading,
+                    targetName = target!!.name,
+                )
+            }
             item { ResultCard(result, bearings.size, fix, heading, target!!.name) }
             if (bearings.isNotEmpty()) {
                 item { SectionHeader("Bearings") }

@@ -12,6 +12,10 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.pow
 
 class LocateMapGeometryTest {
     private val origin = LatLon(39.92, 32.85)
@@ -298,5 +302,134 @@ class LocateMapGeometryTest {
         assertEquals("2 km", LocateMapGeometry.formatMeters(2000))
         assertEquals("2.3 km", LocateMapGeometry.formatMeters(2300))
         assertEquals("10 km", LocateMapGeometry.formatMeters(10000))
+    }
+
+    @Test
+    fun webMercatorProjectAndUnprojectRoundTrip() {
+        // Equator / prime meridian
+        assertEquals(0.5, WebMercator.projectX(0.0), 1e-12)
+        assertEquals(0.5, WebMercator.projectY(0.0), 1e-12)
+        val eq = WebMercator.unproject(0.5, 0.5)
+        assertEquals(0.0, eq.lat, 1e-12)
+        assertEquals(0.0, eq.lon, 1e-12)
+
+        // Gölcük, Bolu (northern / eastern) and southern / western points
+        val samples = listOf(
+            LatLon(40.6075, 31.2905),     // Gölcük Bolu
+            LatLon(-33.8688, 151.2093),   // Sydney
+            LatLon(-33.4489, -70.6693),   // Santiago (southern & western)
+            LatLon(64.1466, -21.9426),    // Reykjavik (northern & western)
+        )
+        for (pt in samples) {
+            val nx = WebMercator.projectX(pt.lon)
+            val ny = WebMercator.projectY(pt.lat)
+            assertTrue("nx=$nx in [0,1]", nx in 0.0..1.0)
+            assertTrue("ny=$ny in [0,1]", ny in 0.0..1.0)
+            val roundTrip = WebMercator.unproject(nx, ny)
+            assertEquals(pt.lat, roundTrip.lat, 1e-9)
+            assertEquals(pt.lon, roundTrip.lon, 1e-9)
+        }
+
+        // Hemisphere signs relative to 0.5
+        assertTrue(WebMercator.projectY(40.6075) < 0.5)
+        assertTrue(WebMercator.projectY(-33.8688) > 0.5)
+        assertTrue(WebMercator.projectX(31.2905) > 0.5)
+        assertTrue(WebMercator.projectX(-70.6693) < 0.5)
+
+        // Polar clamping beyond ±MAX_LAT
+        assertEquals(0.0, WebMercator.projectY(WebMercator.MAX_LAT), 1e-9)
+        assertEquals(WebMercator.projectY(WebMercator.MAX_LAT), WebMercator.projectY(90.0), 1e-12)
+        assertEquals(1.0, WebMercator.projectY(-WebMercator.MAX_LAT), 1e-9)
+        assertEquals(WebMercator.projectY(-WebMercator.MAX_LAT), WebMercator.projectY(-90.0), 1e-12)
+        assertEquals(WebMercator.MAX_LAT, WebMercator.unproject(0.5, -0.5).lat, 1e-7)
+        assertEquals(-WebMercator.MAX_LAT, WebMercator.unproject(0.5, 1.5).lat, 1e-7)
+    }
+
+    @Test
+    fun webMercatorMetersPerPxAtEquatorAndMidLatitude() {
+        val equatorZ0 = WebMercator.metersPerPx(lat = 0.0, zoom = 0.0, tileSizePx = 256.0)
+        assertEquals(40_075_016.686 / 256.0, equatorZ0, 1e-6)
+
+        val expectedBoluZ15 = (40_075_016.686 * cos(40.6 * PI / 180.0)) / (256.0 * 2.0.pow(15.0))
+        val boluZ15 = WebMercator.metersPerPx(lat = 40.6, zoom = 15.0, tileSizePx = 256.0)
+        assertEquals(expectedBoluZ15, boluZ15, 1e-6)
+
+        // Doubling zoom-step halves metres per pixel; northern/southern symmetry
+        assertEquals(boluZ15 / 2.0, WebMercator.metersPerPx(lat = 40.6, zoom = 16.0, tileSizePx = 256.0), 1e-9)
+        assertEquals(boluZ15, WebMercator.metersPerPx(lat = -40.6, zoom = 15.0, tileSizePx = 256.0), 1e-9)
+    }
+
+    @Test
+    fun webMercatorFitZoomAndMercatorCenter() {
+        val bounds = GeoBounds(sw = LatLon(40.55, 31.20), ne = LatLon(40.66, 31.38))
+        val widthPx = 1080.0
+        val heightPx = 900.0
+        val tileSizePx = 256.0
+        val paddingPx = 40.0
+
+        val zoom = WebMercator.fitZoom(bounds, widthPx, heightPx, tileSizePx, paddingPx)
+        assertTrue("zoom=$zoom should be inside (2, 18)", zoom > 2.0 && zoom < 18.0)
+
+        val worldPx = tileSizePx * 2.0.pow(zoom)
+        val spanPxX = abs(WebMercator.projectX(bounds.ne.lon) - WebMercator.projectX(bounds.sw.lon)) * worldPx
+        val spanPxY = abs(WebMercator.projectY(bounds.sw.lat) - WebMercator.projectY(bounds.ne.lat)) * worldPx
+        val availW = widthPx - paddingPx * 2.0
+        val availH = heightPx - paddingPx * 2.0
+        assertTrue(spanPxX <= availW + 1e-6)
+        assertTrue(spanPxY <= availH + 1e-6)
+        assertEquals(1.0, maxOf(spanPxX / availW, spanPxY / availH), 1e-9)
+
+        // Clamping extremes
+        val tiny = GeoBounds(LatLon(40.6075, 31.2905), LatLon(40.6075001, 31.2905001))
+        assertEquals(18.0, WebMercator.fitZoom(tiny, widthPx, heightPx, tileSizePx, paddingPx), 1e-9)
+        val global = GeoBounds(LatLon(-80.0, -170.0), LatLon(80.0, 170.0))
+        assertEquals(2.0, WebMercator.fitZoom(global, 300.0, 300.0, tileSizePx, 20.0), 1e-9)
+
+        // Mercator center: symmetric bounds -> (0, 0); high-latitude bounds shift northward vs arithmetic mean
+        val sym = WebMercator.mercatorCenter(GeoBounds(LatLon(-10.0, -20.0), LatLon(10.0, 20.0)))
+        assertEquals(0.0, sym.lat, 1e-9)
+        assertEquals(0.0, sym.lon, 1e-9)
+
+        val highLatBounds = GeoBounds(LatLon(40.0, 30.0), LatLon(70.0, 32.0))
+        val mc = WebMercator.mercatorCenter(highLatBounds)
+        assertEquals(31.0, mc.lon, 1e-9)
+        assertTrue("Mercator center lat=${mc.lat} should exceed arithmetic midpoint 55.0", mc.lat > 55.0)
+        assertEquals(
+            (WebMercator.projectY(40.0) + WebMercator.projectY(70.0)) / 2.0,
+            WebMercator.projectY(mc.lat),
+            1e-9,
+        )
+    }
+
+    @Test
+    fun tileLayerTileUrlsMatchProviderCoordinateOrder() {
+        val z = 14
+        val x = 9616
+        val y = 6168
+
+        assertEquals(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/14/6168/9616",
+            TileLayer.ESRI_IMAGERY.tileUrl(z, x, y),
+        )
+        assertEquals(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/14/6168/9616",
+            TileLayer.ESRI_TRANSPORT.tileUrl(z, x, y),
+        )
+        assertEquals(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/14/6168/9616",
+            TileLayer.ESRI_LABELS.tileUrl(z, x, y),
+        )
+        assertEquals(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/14/6168/9616",
+            TileLayer.ESRI_TOPO.tileUrl(z, x, y),
+        )
+        assertEquals(
+            "https://tile.opentopomap.org/14/9616/6168.png",
+            TileLayer.OPEN_TOPO.tileUrl(z, x, y),
+        )
+        assertEquals(
+            "https://tile.openstreetmap.org/14/9616/6168.png",
+            TileLayer.OSM_STANDARD.tileUrl(z, x, y),
+        )
     }
 }
