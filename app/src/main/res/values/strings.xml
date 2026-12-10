@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bird Call Locator</string>
+    <string name="channel_listening">Listening</string>
+    <string name="channel_alerts">Threatened species alerts</string>
+    <string name="channel_alerts_desc">Alerts when a threatened species or a gunshot or chainsaw is heard</string>
+    <string name="notif_title">Listening for birds</string>
+    <string name="notif_starting">Starting…</string>
+    <plurals name="notif_listening">
+        <item quantity="one">%1$d species heard · %2$d threatened</item>
+        <item quantity="other">%1$d species heard · %2$d threatened</item>
+    </plurals>
+    <string name="action_stop">Stop</string>
+    <string name="error_mic">Microphone unavailable: %1$s</string>
+    <string name="alert_threatened_title">%1$s: %2$s</string>
+    <string name="alert_threatened_title_possible">Possible %1$s: %2$s</string>
+    <string name="alert_possible">below the normal threshold</string>
+    <string name="alert_unusual">not expected at this place and season</string>
+    <string name="alert_threatened_text">%1$s · %2$d%% confidence · tap to review</string>
+    <string name="alert_sound_title">Possible threat: %1$s</string>
+    <string name="alert_sound_text">%1$d%% confidence · tap to review</string>
+</resources>

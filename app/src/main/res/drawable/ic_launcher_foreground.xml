@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- sound waves -->
+    <path android:strokeColor="@color/icon_wave" android:strokeWidth="3.2" android:strokeLineCap="round"
+        android:pathData="M77,42 Q82,50 77,58" />
+    <path android:strokeColor="@color/icon_wave" android:strokeWidth="3.2" android:strokeLineCap="round"
+        android:pathData="M83,37 Q91,50 83,63" />
+    <!-- perched bird -->
+    <path android:fillColor="@color/icon_bird"
+        android:pathData="M30,64 C30,49 40,39 52,39 C60,39 66,44 67,51 C67,62 60,71 49,72 L42,72 L33,80 L35,70 C32,68 30,66 30,64 Z" />
+    <path android:fillColor="@color/icon_beak" android:pathData="M66,47 L75,50 L66,53 Z" />
+    <path android:fillColor="@color/brand_forest" android:pathData="M55.5,48 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0" />
+    <!-- wing -->
+    <path android:fillColor="#D9CDAE" android:pathData="M38,58 C42,52 50,52 55,56 C50,62 44,65 37,65 Z" />
+</vector>

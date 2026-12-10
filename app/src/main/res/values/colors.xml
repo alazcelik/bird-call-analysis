@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_forest">#23432F</color>
+    <color name="brand_paper">#F6F3EA</color>
+    <color name="icon_bird">#F3EBD6</color>
+    <color name="icon_beak">#E0A33A</color>
+    <color name="icon_wave">#9CCFA5</color>
+</resources>
