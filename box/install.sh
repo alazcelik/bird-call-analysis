@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Install birdbox on a Debian/Ubuntu board (Orange Pi OS, Armbian, Raspberry Pi OS 64-bit).
+# Run from the box/ folder:  sudo ./install.sh
+# Needs internet once (packages + ~500 MB of models); the box then runs fully offline.
+set -euo pipefail
+
+PREFIX=/opt/birdbox
+MODELS=$PREFIX/models
+DATA=/var/lib/birdbox
+HERE="$(cd "$(dirname "$0")" && pwd)"
+
+BIRDNET_URL="https://zenodo.org/api/records/24362980/files/BirdNET+_V3.0_Global_10K_BNL.zip/content"
+BIRDNET_SHA=240911847d73d9ed36697779077f4520f6c69e9a37869f3771b5f5cfa342c560
+PERCH_BASE="https://huggingface.co/tphakala/Perch-v2/resolve/main"
+PERCH_ONNX_SHA=4dcf71c18a147198545944bb5149697e89e3ad2e16637fa8f0edf6d13035a017
+PERCH_LABELS_SHA=e4d5c0397d8fb08bf90c6b13a34810af53504faad927e472fcc567793c9de057
+
+[ "$(id -u)" = 0 ] || { echo "run with sudo"; exit 1; }
+[ "$(uname -m)" = aarch64 ] || [ "$(uname -m)" = x86_64 ] || echo "warning: needs a 64-bit OS (aarch64); this is $(uname -m)"
+
+echo "== system packages"
+apt-get update -q
+apt-get install -y -q python3 python3-venv python3-pip ffmpeg alsa-utils unzip curl
+
+echo "== python environment"
+mkdir -p $PREFIX $MODELS/perch $DATA
+python3 -m venv $PREFIX/venv
+$PREFIX/venv/bin/pip install -q --upgrade pip
+$PREFIX/venv/bin/pip install -q numpy onnxruntime pyserial
+cp -r "$HERE/birdbox" $PREFIX/
+
+fetch() {  # url, target, sha256
+  if [ -f "$2" ] && echo "$3  $2" | sha256sum -c --quiet 2>/dev/null; then return; fi
+  curl -fL --retry 5 -o "$2.part" "$1"
+  echo "$3  $2.part" | sha256sum -c --quiet || { echo "checksum mismatch for $2"; exit 1; }
+  mv "$2.part" "$2"
+}
+
+echo "== BirdNET+ V3.0 models (Apache-2.0, ~70 MB)"
+fetch "$BIRDNET_URL" $MODELS/birdnet.zip $BIRDNET_SHA
+TMP=$(mktemp -d)
+unzip -q -o $MODELS/birdnet.zip -d "$TMP"
+D="$TMP/BirdNET+_V3.0_Global_10K_BNL"
+cp "$D/BirdNET+_V3.0_Global_10K_FP16_BNL.onnx" $MODELS/audio.onnx
+cp "$D/BirdNET+_Geomodel_V3.0.5_Global_10K_FP16_BNL.onnx" $MODELS/geo.onnx
+cp "$D/BirdNET+_V3.0_Global_10K_Labels.csv" $MODELS/labels.csv
+cp "$D/MODEL_LICENSE.txt" "$D/ACCEPTABLE_USE.txt" $MODELS/
+rm -rf "$TMP"
+
+echo "== Google Perch 2.0 (Apache-2.0, ~410 MB) for second opinions and call types"
+fetch "$PERCH_BASE/perch-v2-fp32-no-dft.onnx" $MODELS/perch/perch-v2-fp32-no-dft.onnx $PERCH_ONNX_SHA
+fetch "$PERCH_BASE/labels.txt" $MODELS/perch/labels.txt $PERCH_LABELS_SHA
+[ -f "$HERE/models/calltype.json" ] && cp "$HERE/models/calltype.json" $MODELS/
+
+echo "== config and service"
+[ -f /etc/birdbox.ini ] || cp "$HERE/birdbox.ini.example" /etc/birdbox.ini
+cp "$HERE/birdbox.service" /etc/systemd/system/birdbox.service
+systemctl daemon-reload
+systemctl enable birdbox
+
+cat <<EOF
+
+Installed. Next:
+  1. Find your microphone:      arecord -l      (e.g. "card 1" -> input = plughw:1)
+  2. Edit the settings:         sudo nano /etc/birdbox.ini   (microphone, latitude/longitude, serial port)
+  3. Start it:                  sudo systemctl start birdbox
+  4. Watch it work:             journalctl -u birdbox -f
+  5. Daily report:              sudo $PREFIX/venv/bin/python -m birdbox.report --data $DATA
+EOF

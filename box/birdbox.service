@@ -1,0 +1,15 @@
+[Unit]
+Description=birdbox acoustic monitor
+After=sound.target network.target
+# keep retrying forever: the box must not give up if the microphone is briefly missing
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=/opt/birdbox
+ExecStart=/opt/birdbox/venv/bin/python -m birdbox.main --config /etc/birdbox.ini
+Restart=always
+RestartSec=10
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target
