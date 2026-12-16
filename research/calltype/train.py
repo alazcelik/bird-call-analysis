@@ -10,18 +10,34 @@ Evaluation is per recording (window probabilities averaged), with two honest spl
 """
 import argparse
 import csv
+import warnings
 import json
 import os
 from collections import Counter, defaultdict
 
 import numpy as np
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import classification_report, confusion_matrix
+from sklearn.metrics import classification_report, confusion_matrix, roc_auc_score
 from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 CLASSES = ["song", "call", "alarm", "flight", "begging"]
+warnings.filterwarnings("ignore", category=FutureWarning)  # sklearn's C -> alpha rename; C still works
+
+# Optional: give the classifier the species name (one-hot). On the box the species is already
+# known from BirdNET/Perch before the call type is asked, so this is information it really has.
+SPECIES = []
+SPECIES_WEIGHT = 3.0
+
+
+def features(r):
+    if not SPECIES:
+        return r["emb"]
+    onehot = np.zeros((len(r["emb"]), len(SPECIES)), np.float32)
+    if r["species"] in SPECIES:
+        onehot[:, SPECIES.index(r["species"])] = SPECIES_WEIGHT
+    return np.hstack([r["emb"], onehot])
 
 
 def load(manifest, emb_dir, min_logit):
@@ -47,21 +63,24 @@ def model():
 
 
 def fit_predict(train, test):
-    X = np.concatenate([r["emb"] for r in train])
+    X = np.concatenate([features(r) for r in train])
     y = np.concatenate([[CLASSES.index(r["cls"])] * len(r["emb"]) for r in train])
     m = model().fit(X, y)
     present = list(m.classes_)
-    preds = []
+    probs = []
     for r in test:
         p = np.zeros(len(CLASSES))
-        p[present] = m.predict_proba(r["emb"]).mean(axis=0)
-        preds.append(int(p.argmax()))
-    return preds
+        p[present] = m.predict_proba(features(r)).mean(axis=0)
+        probs.append(p)
+    return probs
 
 
-def report(title, recs, preds):
+def report(title, recs, probs):
     y = [CLASSES.index(r["cls"]) for r in recs]
+    preds = [int(np.argmax(p)) for p in probs]
     print(f"\n=== {title} ({len(recs)} recordings) ===")
+    a = CLASSES.index("alarm")
+    print("alarm-vs-rest AUC: %.2f" % roc_auc_score([v == a for v in y], [p[a] for p in probs]))
     print(classification_report(y, preds, labels=range(len(CLASSES)), target_names=CLASSES, digits=2, zero_division=0))
     print("confusion (rows = true, cols = predicted):", " ".join(f"{c[:5]:>6}" for c in CLASSES))
     for c, row in zip(CLASSES, confusion_matrix(y, preds, labels=range(len(CLASSES)))):
@@ -74,40 +93,52 @@ def main():
     ap.add_argument("emb_dir")
     ap.add_argument("out_model")
     ap.add_argument("--min-logit", type=float, default=0.0, help="drop windows where Perch barely hears the species")
+    ap.add_argument("--species-feature", action="store_true", help="also give the classifier the species name")
+    ap.add_argument("--skip-species-split", action="store_true")
     a = ap.parse_args()
 
     recs = load(a.manifest, a.emb_dir, a.min_logit)
     print("recordings:", len(recs), dict(Counter(r["cls"] for r in recs)))
     print("species:", len({r["species"] for r in recs}), " recordists:", len({r["recordist"] for r in recs}))
+    if a.species_feature:
+        SPECIES.extend(sorted({r["species"] for r in recs}))
 
     # 1. Recordist split
     y = [r["cls"] for r in recs]
     groups = [r["recordist"] or r["xc"] for r in recs]
-    preds = [None] * len(recs)
+    probs = [None] * len(recs)
     for tr, te in StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=0).split(recs, y, groups):
         p = fit_predict([recs[i] for i in tr], [recs[i] for i in te])
         for i, v in zip(te, p):
-            preds[i] = v
-    report("Unseen recordists (5-fold)", recs, preds)
+            probs[i] = v
+    report("Unseen recordists (5-fold)" + (" + species known" if SPECIES else ""), recs, probs)
+    print("\nper-species accuracy (unseen recordists):")
+    by_sp0 = defaultdict(list)
+    for i, r in enumerate(recs):
+        by_sp0[r["species"]].append(i)
+    for sp, idx in sorted(by_sp0.items()):
+        acc = np.mean([int(np.argmax(probs[i])) == CLASSES.index(recs[i]["cls"]) for i in idx])
+        print(f"  {sp:28s} {acc:.2f}  (n={len(idx)})")
 
-    # 2. Leave one species out
+    # 2. Leave one species out (species feature is useless here: the test species is never seen)
     by_sp = defaultdict(list)
     for i, r in enumerate(recs):
         by_sp[r["species"]].append(i)
-    preds2 = [None] * len(recs)
-    for sp, te in by_sp.items():
-        tr = [i for i in range(len(recs)) if recs[i]["species"] != sp]
-        p = fit_predict([recs[i] for i in tr], [recs[i] for i in te])
-        for i, v in zip(te, p):
-            preds2[i] = v
-    report("Unseen species (leave one species out)", recs, preds2)
-    print("\nper-species accuracy (unseen species):")
-    for sp, te in sorted(by_sp.items()):
-        acc = np.mean([preds2[i] == CLASSES.index(recs[i]["cls"]) for i in te])
-        print(f"  {sp:28s} {acc:.2f}  (n={len(te)})")
+    if not a.skip_species_split:
+        probs2 = [None] * len(recs)
+        for sp, te in by_sp.items():
+            tr = [i for i in range(len(recs)) if recs[i]["species"] != sp]
+            p = fit_predict([recs[i] for i in tr], [recs[i] for i in te])
+            for i, v in zip(te, p):
+                probs2[i] = v
+        report("Unseen species (leave one species out)", recs, probs2)
+        print("\nper-species accuracy (unseen species):")
+        for sp, te in sorted(by_sp.items()):
+            acc = np.mean([int(np.argmax(probs2[i])) == CLASSES.index(recs[i]["cls"]) for i in te])
+            print(f"  {sp:28s} {acc:.2f}  (n={len(te)})")
 
     # Final model on everything, exported as plain numbers so the box needs no scikit-learn.
-    X = np.concatenate([r["emb"] for r in recs])
+    X = np.concatenate([features(r) for r in recs])
     yy = np.concatenate([[CLASSES.index(r["cls"])] * len(r["emb"]) for r in recs])
     m = model().fit(X, yy)
     sc, lr = m.named_steps["standardscaler"], m.named_steps["logisticregression"]
@@ -116,6 +147,7 @@ def main():
         "input": "Perch 2.0 embedding (1536), 5 s window at 32 kHz",
         "mean": sc.mean_.round(6).tolist(), "scale": sc.scale_.round(6).tolist(),
         "coef": lr.coef_.round(6).tolist(), "intercept": lr.intercept_.round(6).tolist(),
+        "species_feature": {"species": SPECIES, "weight": SPECIES_WEIGHT} if SPECIES else None,
         "trained_on": {"recordings": len(recs), "species": sorted({r["species"] for r in recs})},
     }, open(a.out_model, "w"))
     print("\nsaved", a.out_model)
