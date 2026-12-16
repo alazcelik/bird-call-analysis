@@ -35,6 +35,8 @@ clip_post_s = 2
 verify = yes
 verify_all = yes
 calltype_min_prob = 0.7
+# Call types are trained on 20 common songbirds; yes = also guess for other species (unreliable).
+calltype_all_species = no
 
 [radio]
 # ESP32 + LoRa on a serial port, e.g. /dev/ttyS5 (Orange Pi UART5). Empty = only write outbox.log.

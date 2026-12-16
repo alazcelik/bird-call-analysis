@@ -64,7 +64,8 @@ class Finisher(threading.Thread):
                 verdict = "confirmed" if i == top[0] else "likely" if (i in top or prob[i] >= 0.1) else "disputed"
             cols["verdict"] = verdict
             flags += {"confirmed": "C", "likely": "L", "disputed": "X"}.get(verdict, "")
-            if self.calltype is not None and sp.group == "bird":
+            if self.calltype is not None and sp.group == "bird" and (
+                    self.cfg.calltype_all_species or self.calltype.knows(sp.scientific)):
                 ct = self.calltype.predict(emb, sp.scientific)
                 best = max(ct, key=ct.get)
                 call = best if ct[best] >= self.cfg.calltype_min_prob else "uncertain"

@@ -5,7 +5,7 @@ birdbox turns a single-board computer and a microphone into an unattended acoust
 - **Recognises** about 9,000 bird species and many mammals, frogs/toads and insects with BirdNET+ V3.0. It also detects threat sounds (gun, chainsaw, fire…).
 - **Knows what to expect** at its location in the current week (BirdNET geo-model) and marks unusual species.
 - **Double-checks** every detection with a second, independent model (Google Perch 2.0): *confirmed*, *likely* or *disputed*.
-- **Labels the call type** of birds (song / call / alarm / flight / begging). This is experimental: it only reports a type when it is sure (see `research/calltype`).
+- **Labels the call type** of birds (song / call / alarm / flight / begging) for 20 common songbirds. Experimental: it reports a type only when at least 70% sure, and is then right about 77% of the time (see `research/calltype/README.md`).
 - **Keeps a field log** (SQLite) with a clip of every encounter, including 3 s from before the call.
 - **Sends short alerts** for threatened species, threat sounds and your watch list to an ESP32 + LoRa radio over a serial port.
 - **Daily report** with an hour-by-hour activity table for every species.

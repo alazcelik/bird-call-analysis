@@ -42,6 +42,9 @@ class Config:
     # Call types are experimental (see research/calltype): only report one when the classifier is
     # at least this sure, otherwise "uncertain". Radio alerts carry it only above this too.
     calltype_min_prob: float = 0.7
+    # The classifier was trained on 20 common European songbirds. On other species it is close to
+    # guessing (45% in tests), so by default it only labels those 20.
+    calltype_all_species: bool = False
 
     # --- ESP32 / LoRa link ------------------------------------------------------------------------
     serial_port: str = ""          # e.g. /dev/ttyS5; empty = write messages to outbox.log only

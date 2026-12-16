@@ -64,28 +64,53 @@ class Perch:
         return emb[0], p / p.sum()
 
 
-class CallType:
-    """Logistic-regression head exported by research/calltype/train.py (plain numbers, no sklearn)."""
+class _Head:
+    """One logistic-regression head: standardise, linear layer, softmax."""
 
-    def __init__(self, path: Path):
-        m = json.loads(Path(path).read_text())
+    def __init__(self, m):
         self.classes = m["classes"]
         self.mean = np.array(m["mean"], np.float32)
         self.scale = np.array(m["scale"], np.float32)
         self.coef = np.array(m["coef"], np.float32)
         self.intercept = np.array(m["intercept"], np.float32)
-        sf = m.get("species_feature") or {}
-        self.species = sf.get("species") or []
-        self.species_weight = sf.get("weight", 0.0)
+
+    def probs(self, x, classes):
+        z = ((x - self.mean) / self.scale) @ self.coef.T + self.intercept
+        if z.ndim == 0 or z.shape == ():  # two-class heads export a single logit
+            z = np.array([-z, z])
+        if len(self.classes) == 2 and z.shape[-1] == 1:
+            z = np.array([-z[0], z[0]])
+        p = np.exp(z - z.max())
+        p /= p.sum()
+        out = np.zeros(len(classes), np.float32)
+        for c, v in zip(self.classes, p):
+            out[classes.index(c)] = v
+        return out
+
+
+class CallType:
+    """Call-type classifier exported by research/calltype/train.py (plain numbers, no sklearn).
+    Format 2: a shared head averaged with a per-species head when the species has one."""
+
+    def __init__(self, path: Path):
+        m = json.loads(Path(path).read_text())
+        self.classes = m["classes"]
+        if m.get("format") == 2:
+            self.pooled = _Head(m["pooled"])
+            self.per_species = {sp: _Head(h) for sp, h in m["per_species"].items()}
+            self.blend = float(m.get("blend", 0.5))
+        else:  # format 1: a single head
+            self.pooled = _Head(m)
+            self.per_species = {}
+            self.blend = 1.0
+
+    def knows(self, scientific: str) -> bool:
+        return scientific in self.per_species
 
     def predict(self, embedding: np.ndarray, scientific: str = ""):
         x = embedding.astype(np.float32)
-        if self.species:
-            onehot = np.zeros(len(self.species), np.float32)
-            if scientific in self.species:
-                onehot[self.species.index(scientific)] = self.species_weight
-            x = np.concatenate([x, onehot])
-        z = ((x - self.mean) / self.scale) @ self.coef.T + self.intercept
-        p = np.exp(z - z.max())
-        p /= p.sum()
-        return dict(zip(self.classes, p.round(3).tolist()))
+        p = self.pooled.probs(x, self.classes)
+        h = self.per_species.get(scientific)
+        if h is not None:
+            p = self.blend * p + (1 - self.blend) * h.probs(x, self.classes)
+        return dict(zip(self.classes, np.round(p, 3).tolist()))

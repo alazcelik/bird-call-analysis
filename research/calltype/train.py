@@ -138,17 +138,34 @@ def main():
             print(f"  {sp:28s} {acc:.2f}  (n={len(te)})")
 
     # Final model on everything, exported as plain numbers so the box needs no scikit-learn.
-    X = np.concatenate([features(r) for r in recs])
-    yy = np.concatenate([[CLASSES.index(r["cls"])] * len(r["emb"]) for r in recs])
-    m = model().fit(X, yy)
-    sc, lr = m.named_steps["standardscaler"], m.named_steps["logisticregression"]
+    # Format 2 = one shared ("pooled") head plus one head per species, averaged 50/50: the best
+    # variant in compare.py (most accurate when it is sure). The box knows the species already.
+    def head(rs):
+        X = np.concatenate([r["emb"] for r in rs])
+        yy = np.concatenate([[CLASSES.index(r["cls"])] * len(r["emb"]) for r in rs])
+        m = model().fit(X, yy)
+        sc, lr = m.named_steps["standardscaler"], m.named_steps["logisticregression"]
+        return {
+            "classes": [CLASSES[i] for i in lr.classes_],
+            "mean": sc.mean_.round(5).tolist(), "scale": sc.scale_.round(5).tolist(),
+            "coef": lr.coef_.round(5).tolist(), "intercept": lr.intercept_.round(5).tolist(),
+        }
+
+    SPECIES.clear()  # the exported heads take the embedding only
+    per_species = {}
+    for sp in sorted(by_sp):
+        rs = [recs[i] for i in by_sp[sp]]
+        if len({r["cls"] for r in rs}) >= 2:
+            per_species[sp] = head(rs)
     json.dump({
-        "classes": [CLASSES[i] for i in lr.classes_],
+        "format": 2,
+        "classes": CLASSES,
         "input": "Perch 2.0 embedding (1536), 5 s window at 32 kHz",
-        "mean": sc.mean_.round(6).tolist(), "scale": sc.scale_.round(6).tolist(),
-        "coef": lr.coef_.round(6).tolist(), "intercept": lr.intercept_.round(6).tolist(),
-        "species_feature": {"species": SPECIES, "weight": SPECIES_WEIGHT} if SPECIES else None,
-        "trained_on": {"recordings": len(recs), "species": sorted({r["species"] for r in recs})},
+        "blend": 0.5,
+        "pooled": head(recs),
+        "per_species": per_species,
+        "trained_on": {"recordings": len(recs), "species": sorted(by_sp)},
+        "data": "xeno-canto recordings via GBIF; mostly CC BY-NC: non-commercial use",
     }, open(a.out_model, "w"))
     print("\nsaved", a.out_model)
 
