@@ -29,7 +29,9 @@ HOP = WIN // 2
 MAX_S = 60
 TOP_K = 3
 UA = "bird-calltype-research/0.1"
-MAX_BYTES = 40_000_000
+# Only the first MAX_S seconds are used, so stop downloading after this much
+# (a minute of 48 kHz stereo WAV is ~11.5 MB; truncated WAV/MP3 still decode fine).
+MAX_BYTES = 12_000_000
 
 
 def download(url, path):
@@ -40,10 +42,10 @@ def download(url, path):
             b = r.read(1 << 16)
             if not b:
                 break
-            n += len(b)
-            if n > MAX_BYTES:
-                raise ValueError("file too large")
             f.write(b)
+            n += len(b)
+            if n >= MAX_BYTES:
+                break
 
 
 def decode(path):
