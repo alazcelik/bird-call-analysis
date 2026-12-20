@@ -10,7 +10,11 @@ MODELS=$PREFIX/models
 DATA=/var/lib/birdbox
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCREEN=yes
-for arg in "$@"; do [ "$arg" = --no-screen ] && SCREEN=no; done
+TOUCH=no   # birdbox never uses the touch layer; a damaged one sends phantom taps
+for arg in "$@"; do
+  [ "$arg" = --no-screen ] && SCREEN=no
+  [ "$arg" = --keep-touch ] && TOUCH=yes
+done
 
 BIRDNET_URL="https://zenodo.org/api/records/24362980/files/BirdNET+_V3.0_Global_10K_BNL.zip/content"
 BIRDNET_SHA=240911847d73d9ed36697779077f4520f6c69e9a37869f3771b5f5cfa342c560
@@ -94,6 +98,18 @@ elif [ "$SCREEN" = yes ] && [ -f $CONFIG_TXT ] && ! grep -q "birdbox screen" $CO
     echo "$LINE"
   } >> $CONFIG_TXT
   REBOOT=yes
+fi
+
+if [ "$TOUCH" = no ]; then
+  # Waveshare 3.5in (A) touch controller (XPT2046, driven by the ads7846 module)
+  if [ ! -f /etc/modprobe.d/birdbox-no-touch.conf ]; then
+    echo "== turning the screen's touch input off (run with --keep-touch to keep it)"
+    echo "blacklist ads7846" > /etc/modprobe.d/birdbox-no-touch.conf
+    REBOOT=yes
+  fi
+  modprobe -r ads7846 2>/dev/null || true
+else
+  rm -f /etc/modprobe.d/birdbox-no-touch.conf
 fi
 
 echo "== config and service"

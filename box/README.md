@@ -101,6 +101,7 @@ dtoverlay=piscreen,speed=16000000,rotate=90
 - **Upside down:** set `display_rotate = 180` in `/etc/birdbox.ini` and run `sudo systemctl restart birdbox`.
 - **Stays white or black:** check the line above is there (`sudo nano /boot/firmware/config.txt`) and that after a reboot `cat /sys/class/graphics/fb*/name` lists `fb_ili9486`. Some batches need Waveshare's own overlay instead: download `waveshare35a.dtbo` from Waveshare's LCD-show repository into `/boot/firmware/overlays/` and replace the `dtoverlay=piscreen…` line with `dtoverlay=waveshare35a`.
 - The text console is turned off on the screens while birdbox runs; use SSH.
+- **Touch is switched off** by the installer (birdbox doesn't use it, and a cracked touch layer sends phantom taps that steal keyboard focus). To keep it: `sudo ./install.sh --keep-touch`. To undo by hand: `sudo rm /etc/modprobe.d/birdbox-no-touch.conf` and reboot.
 
 ## Settings
 
