@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Install birdbox on a Debian/Ubuntu board (Orange Pi OS, Armbian, Raspberry Pi OS 64-bit).
-# Run from the box/ folder:  sudo ./install.sh
+# Install birdbox on Raspberry Pi OS (64-bit, Bookworm or newer) or another Debian-based board.
+# Run from the box/ folder:  sudo ./install.sh          (add --no-screen if there is no SPI screen)
 # Needs internet once (packages + ~500 MB of models); the box then runs fully offline.
+# Running it again updates the program and keeps your settings and recordings.
 set -euo pipefail
 
 PREFIX=/opt/birdbox
 MODELS=$PREFIX/models
 DATA=/var/lib/birdbox
 HERE="$(cd "$(dirname "$0")" && pwd)"
+SCREEN=yes
+for arg in "$@"; do [ "$arg" = --no-screen ] && SCREEN=no; done
 
 BIRDNET_URL="https://zenodo.org/api/records/24362980/files/BirdNET+_V3.0_Global_10K_BNL.zip/content"
 BIRDNET_SHA=240911847d73d9ed36697779077f4520f6c69e9a37869f3771b5f5cfa342c560
@@ -20,14 +23,21 @@ PERCH_LABELS_SHA=e4d5c0397d8fb08bf90c6b13a34810af53504faad927e472fcc567793c9de05
 
 echo "== system packages"
 apt-get update -q
-apt-get install -y -q python3 python3-venv python3-pip ffmpeg alsa-utils unzip curl
+apt-get install -y -q python3 python3-venv python3-pip ffmpeg alsa-utils unzip curl \
+  bluez python3-dbus python3-gi fonts-dejavu-core
 
 echo "== python environment"
 mkdir -p $PREFIX $MODELS/perch $DATA
-python3 -m venv $PREFIX/venv
+# --system-site-packages: Bluetooth needs Debian's python3-dbus and python3-gi
+if [ -f $PREFIX/venv/pyvenv.cfg ] && ! grep -q "include-system-site-packages = true" $PREFIX/venv/pyvenv.cfg; then
+  rm -rf $PREFIX/venv
+fi
+[ -d $PREFIX/venv ] || python3 -m venv --system-site-packages $PREFIX/venv
 $PREFIX/venv/bin/pip install -q --upgrade pip
-$PREFIX/venv/bin/pip install -q numpy onnxruntime pyserial
+$PREFIX/venv/bin/pip install -q numpy onnxruntime pyserial pillow
+rm -rf $PREFIX/birdbox
 cp -r "$HERE/birdbox" $PREFIX/
+find $PREFIX/birdbox -name __pycache__ -prune -exec rm -rf {} +
 
 fetch() {  # url, target, sha256
   if [ -f "$2" ] && echo "$3  $2" | sha256sum -c --quiet 2>/dev/null; then return; fi
@@ -52,18 +62,47 @@ fetch "$PERCH_BASE/perch-v2-fp32-no-dft.onnx" $MODELS/perch/perch-v2-fp32-no-dft
 fetch "$PERCH_BASE/labels.txt" $MODELS/perch/labels.txt $PERCH_LABELS_SHA
 [ -f "$HERE/models/calltype.json" ] && cp "$HERE/models/calltype.json" $MODELS/
 
+echo "== Bluetooth (the phone app connects over it)"
+rfkill unblock bluetooth 2>/dev/null || true
+systemctl enable --now bluetooth 2>/dev/null || echo "warning: could not start the bluetooth service"
+
+REBOOT=no
+CONFIG_TXT=/boot/firmware/config.txt
+[ -f $CONFIG_TXT ] || CONFIG_TXT=/boot/config.txt
+if [ "$SCREEN" = yes ] && [ -f $CONFIG_TXT ] && ! grep -q "birdbox screen" $CONFIG_TXT; then
+  echo "== Waveshare 3.5in (A) screen: adding its driver to $CONFIG_TXT"
+  OVERLAYS="$(dirname $CONFIG_TXT)/overlays"
+  if [ -f "$OVERLAYS/piscreen.dtbo" ]; then
+    LINE="dtoverlay=piscreen,speed=16000000,rotate=90"
+  else
+    LINE="dtoverlay=fbtft,spi0-0,ili9486,width=320,height=480,reset_pin=25,dc_pin=24,speed=16000000,rotate=90"
+  fi
+  cp $CONFIG_TXT $CONFIG_TXT.before-birdbox
+  {
+    echo ""
+    echo "# birdbox screen (Waveshare 3.5in RPi LCD (A), ILI9486 on SPI). Remove these lines to undo."
+    echo "[all]"
+    echo "dtparam=spi=on"
+    echo "$LINE"
+  } >> $CONFIG_TXT
+  REBOOT=yes
+fi
+
 echo "== config and service"
 [ -f /etc/birdbox.ini ] || cp "$HERE/birdbox.ini.example" /etc/birdbox.ini
 cp "$HERE/birdbox.service" /etc/systemd/system/birdbox.service
 systemctl daemon-reload
 systemctl enable birdbox
+systemctl restart birdbox
 
-cat <<EOF
-
-Installed. Next:
-  1. Find your microphone:      arecord -l      (e.g. "card 1" -> input = plughw:1)
-  2. Edit the settings:         sudo nano /etc/birdbox.ini   (microphone, latitude/longitude, serial port)
-  3. Start it:                  sudo systemctl start birdbox
-  4. Watch it work:             journalctl -u birdbox -f
-  5. Daily report:              sudo $PREFIX/venv/bin/python -m birdbox.report --data $DATA
-EOF
+echo
+echo "Installed and started. Useful commands:"
+echo "  Watch it work:        journalctl -u birdbox -f"
+echo "  Pairing code:         journalctl -u birdbox | grep 'pairing code' | tail -1"
+echo "  Microphones it sees:  arecord -l    (input = auto uses the first USB one, e.g. the DJI receiver)"
+echo "  Settings:             sudo nano /etc/birdbox.ini   then   sudo systemctl restart birdbox"
+echo "  Daily report:         sudo $PREFIX/venv/bin/python -m birdbox.report --data $DATA"
+if [ "$REBOOT" = yes ]; then
+  echo
+  echo "Screen driver added. Reboot once to switch the screen on:   sudo reboot"
+fi

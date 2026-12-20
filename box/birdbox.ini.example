@@ -5,15 +5,16 @@ data_dir = /var/lib/birdbox
 model_dir = /opt/birdbox/models
 
 [place]
-# Where the box is: used for "expected here this week". Set to your site.
-# (Example: Ankara. Read your exact coordinates from a map app.)
-latitude = 39.93
-longitude = 32.85
+# Where the box is: used for "expected here this week". The phone app sends its GPS position when it
+# connects, which replaces these. (Example: Ahlatlibel, Ankara.)
+latitude = 39.86
+longitude = 32.80
 
 [input]
-# Microphone: run "arecord -l" and use the card number, e.g. plughw:1 for "card 1".
-# A DJI Mic receiver on USB shows up as its own card.
-input = plughw:1
+# auto = the first USB microphone (a DJI Mic receiver on USB is one). If it is unplugged, the box
+# waits and picks it up again. Or name one from "arecord -l", e.g. plughw:1 for "card 1".
+# Turn noise cancellation OFF on the DJI receiver: it removes quiet bird calls.
+input = auto
 input_format = alsa
 
 [detection]
@@ -30,6 +31,27 @@ skip_human_clips = yes
 clip_pre_s = 3
 clip_post_s = 2
 
+[unknown_sounds]
+# Camera-trap style: also capture loud sounds that nothing recognised (with a clip).
+unknown_sounds = yes
+# how much louder than the background (dB); raise it if wind triggers it too often
+unknown_trigger_db = 18
+unknown_max_per_hour = 12
+
+[phone]
+# The phone app connects over Bluetooth (no pairing needed) or Wi-Fi (same network, TCP port).
+box_name = BirdBox
+bluetooth = yes
+tcp_port = 8765
+# The phone must enter the 4-digit code shown on the box's screen.
+require_code = yes
+
+[screen]
+# auto = Waveshare 3.5" (A) or another small SPI screen; off = none; png:/tmp/screen.png = to a file
+display = auto
+# 180 if the picture is upside down
+display_rotate = 0
+
 [second_opinion]
 # Perch 2.0 double-checks detections and labels the call type. Needs ~900 MB RAM.
 verify = yes
@@ -39,7 +61,7 @@ calltype_min_prob = 0.7
 calltype_all_species = no
 
 [radio]
-# ESP32 + LoRa on a serial port, e.g. /dev/ttyS5 (Orange Pi UART5). Empty = only write outbox.log.
+# Optional ESP32 + LoRa on a serial port, e.g. /dev/serial0 on a Raspberry Pi. Empty = only write outbox.log.
 serial_port =
 serial_baud = 115200
 alert_repeat_min = 10
@@ -48,4 +70,5 @@ heartbeat_min = 30
 watch_list = Canis lupus, Canis aureus, Sus scrofa
 
 [performance]
-threads = 2
+# Raspberry Pi 4: 3 is fine (leaves a core for the screen and the phone link)
+threads = 3

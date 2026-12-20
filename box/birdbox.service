@@ -1,6 +1,7 @@
 [Unit]
 Description=birdbox acoustic monitor
-After=sound.target network.target
+After=sound.target network.target bluetooth.target
+Wants=bluetooth.target
 # keep retrying forever: the box must not give up if the microphone is briefly missing
 StartLimitIntervalSec=0
 
@@ -10,6 +11,7 @@ ExecStart=/opt/birdbox/venv/bin/python -m birdbox.main --config /etc/birdbox.ini
 Restart=always
 RestartSec=10
 Nice=-5
+# runs as root: it sets the clock from the phone, draws on the screen and registers with Bluetooth
 
 [Install]
 WantedBy=multi-user.target

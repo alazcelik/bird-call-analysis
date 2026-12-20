@@ -15,8 +15,9 @@ class Config:
     longitude: float = 32.85
 
     # --- audio input ------------------------------------------------------------------------
-    # ffmpeg input: an ALSA device such as "plughw:1" or "default", or a file path for testing.
-    input: str = "default"
+    # ffmpeg input: "auto" (first USB microphone, e.g. a DJI Mic receiver), an ALSA device such as
+    # "plughw:1" or "default", or a file path for testing.
+    input: str = "auto"
     input_format: str = "alsa"     # "alsa" for a microphone, "" to let ffmpeg detect a file
     realtime_file: bool = False    # read files at real-time speed (for demos)
 
@@ -54,6 +55,22 @@ class Config:
     # "Canis lupus, Canis aureus, Sus scrofa". Threatened species and threat sounds always do.
     watch_list: str = ""
     heartbeat_min: float = 30.0
+
+    # --- unidentified sounds (camera-trap style: capture loud sounds nothing recognised) ---------
+    unknown_sounds: bool = True
+    unknown_trigger_db: float = 18.0   # this much louder than the background noise
+    unknown_max_per_hour: int = 12
+
+    # --- phone link (see PROTOCOL.md) ------------------------------------------------------------
+    box_name: str = "BirdBox"
+    bluetooth: bool = True
+    tcp_port: int = 8765           # 0 = off
+    require_code: bool = True      # the phone must enter the 4-digit code shown on the screen
+
+    # --- screen ------------------------------------------------------------------------------------
+    # "auto" finds a small SPI screen (e.g. Waveshare 3.5" (A)); "off"; "/dev/fb1"; or "png:/path.png"
+    display: str = "auto"
+    display_rotate: int = 0        # 0 or 180 if the picture is upside down
 
     threads: int = 2
 

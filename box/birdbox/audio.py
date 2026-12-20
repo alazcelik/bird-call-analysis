@@ -1,23 +1,53 @@
 """Audio input through ffmpeg (microphone via ALSA, or a file for testing), resampled to
 32 kHz mono, plus a ring buffer that keeps the last minute for clips with pre-roll."""
+import re
 import subprocess
 import threading
+from pathlib import Path
 
 import numpy as np
 
 from .models import SR
 
 
+def usb_microphones(cards_file="/proc/asound/cards"):
+    """[(card id, description)] of USB sound cards that can record, e.g. [("MINI", "DJI MIC MINI")]."""
+    out = []
+    try:
+        text = Path(cards_file).read_text()
+    except OSError:
+        return out
+    for m in re.finditer(r"^\s*(\d+) \[(\S+)\s*\]: (\S+) - (.*)$", text, re.M):
+        num, card_id, driver, desc = m.groups()
+        capture = list(Path(cards_file).parent.glob(f"card{num}/pcm*c"))
+        if driver == "USB-Audio" and (capture or cards_file != "/proc/asound/cards"):
+            out.append((card_id, desc.strip()))
+    return out
+
+
+def resolve_input(cfg):
+    """(ffmpeg input, ffmpeg format, human-readable name). input = auto picks the first USB mic."""
+    if cfg.input == "auto":
+        mics = usb_microphones()
+        if not mics:
+            return None, "alsa", ""
+        card_id, desc = mics[0]
+        return f"plughw:CARD={card_id},DEV=0", "alsa", desc
+    return cfg.input, cfg.input_format, cfg.input
+
+
 class Source:
-    def __init__(self, cfg):
+    def __init__(self, cfg, device=None, fmt=None):
+        device = cfg.input if device is None else device
+        fmt = cfg.input_format if fmt is None else fmt
         cmd = ["ffmpeg", "-v", "error", "-nostdin"]
-        if cfg.input_format:
-            cmd += ["-f", cfg.input_format]
-            if cfg.input_format == "alsa":
+        if fmt:
+            cmd += ["-f", fmt]
+            if fmt == "alsa":
                 cmd += ["-thread_queue_size", "1024"]
         elif cfg.realtime_file:
             cmd += ["-re"]
-        cmd += ["-i", cfg.input, "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"]
+        cmd += ["-i", device, "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"]
         self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
 
     def read(self, n_samples):
