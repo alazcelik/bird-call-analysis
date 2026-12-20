@@ -89,7 +89,9 @@ On the same Wi-Fi you can also connect by IP (port 8765), e.g. when the Pi is on
 
 ## Screen
 
-The installer adds the driver for the Waveshare 3.5" (A) to `/boot/firmware/config.txt` (a copy of the original is kept as `config.txt.before-birdbox`):
+**Raspberry Pi OS with desktop, screen already working** (e.g. set up with Waveshare's tools): the installer leaves the screen driver alone. The desktop keeps the screen, and the dashboard opens as a full-screen window after login (`birdbox-screen` opens it by hand; double-click or Escape closes it, recording continues).
+
+**Raspberry Pi OS Lite:** the installer adds the driver for the Waveshare 3.5" (A) to `/boot/firmware/config.txt` (a copy of the original is kept as `config.txt.before-birdbox`):
 
 ```
 dtparam=spi=on

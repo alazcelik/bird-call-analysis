@@ -82,8 +82,10 @@ class Dashboard(threading.Thread):
             t0 = time.monotonic()
             try:
                 img = self.render()
-                if isinstance(self.target, Path):
-                    img.save(self.target)
+                if isinstance(self.target, Path):  # write then rename, so a viewer never reads half a file
+                    tmp = self.target.with_name(self.target.name + ".tmp.png")
+                    img.save(tmp)
+                    tmp.replace(self.target)
                 else:
                     self.target.show(img)
             except Exception as e:
@@ -286,6 +288,7 @@ def start(cfg, state, store):
         return None
     if spec.startswith("png:"):
         target = Path(spec[4:])
+        target.parent.mkdir(parents=True, exist_ok=True)
     else:
         dev = find_framebuffer() if spec == "auto" else Path(spec)
         if dev is None or not dev.exists():

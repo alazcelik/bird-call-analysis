@@ -11,6 +11,9 @@ ExecStart=/opt/birdbox/venv/bin/python -m birdbox.main --config /etc/birdbox.ini
 Restart=always
 RestartSec=10
 Nice=-5
+# /run/birdbox: the dashboard picture for the desktop viewer
+RuntimeDirectory=birdbox
+RuntimeDirectoryMode=0755
 # runs as root: it sets the clock from the phone, draws on the screen and registers with Bluetooth
 
 [Install]
