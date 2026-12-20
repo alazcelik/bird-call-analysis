@@ -193,6 +193,8 @@ dependencies {
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     testImplementation("org.robolectric:robolectric:4.16")
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.81.0")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.81.0")

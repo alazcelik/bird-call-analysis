@@ -167,7 +167,7 @@ def main(argv=None):
         except OSError as e:
             print(f"phone link: TCP port {cfg.tcp_port} unavailable: {e}", flush=True)
     if cfg.bluetooth:
-        bt.start(hub, cfg.box_name)
+        bt.start(hub, cfg.bluetooth_alias)
     display.start(cfg, state, store)
     print(f"pairing code for the phone app: {state.code}", flush=True)
 

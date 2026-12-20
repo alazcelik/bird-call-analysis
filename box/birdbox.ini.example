@@ -42,6 +42,8 @@ unknown_max_per_hour = 12
 # The phone app connects over Bluetooth (no pairing needed) or Wi-Fi (same network, TCP port).
 box_name = BirdBox
 bluetooth = yes
+# Bluetooth name the phone sees. Empty = the Pi's own name (e.g. tarlaibase): best on a shared Pi.
+bluetooth_alias =
 tcp_port = 8765
 # The phone must enter the 4-digit code shown on the box's screen.
 require_code = yes
@@ -70,5 +72,5 @@ heartbeat_min = 30
 watch_list = Canis lupus, Canis aureus, Sus scrofa
 
 [performance]
-# Raspberry Pi 4: 3 is fine (leaves a core for the screen and the phone link)
-threads = 3
+# Raspberry Pi 4 shared with other projects: 2 leaves cores for them
+threads = 2

@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import io.github.alazcelik.birdcall.box.BoxRepository
 import io.github.alazcelik.birdcall.data.FieldLog
 import io.github.alazcelik.birdcall.data.SettingsStore
 import io.github.alazcelik.birdcall.data.SpeciesCatalog
@@ -22,6 +23,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 import java.io.File
 import java.util.Locale
 
@@ -72,6 +75,9 @@ class AppContainer(private val app: Application) {
     val compass = Compass(app, location)
     val live = LiveSession()
 
+    /** Connection to a BirdBox and its cached captures (separate from the field log). */
+    val box = BoxRepository(app, scope) { lastPosition() }
+
     private val _catalog = MutableStateFlow<SpeciesCatalog?>(null)
     val catalog: StateFlow<SpeciesCatalog?> = _catalog.asStateFlow()
 
@@ -99,6 +105,17 @@ class AppContainer(private val app: Application) {
             } catch (t: Throwable) {
                 ModelState.Failed(t.message ?: t.javaClass.simpleName)
             }
+        }
+    }
+
+    /** A recent position for the box (it has no GPS): the current fix, or a brief GPS wake-up. */
+    private suspend fun lastPosition(): GpsFix? {
+        location.current(30 * 60_000)?.let { return it }
+        if (!location.acquire()) return null
+        return try {
+            withTimeoutOrNull(4_000) { location.fix.first { it != null } } ?: location.fix.value
+        } finally {
+            location.release()
         }
     }
 

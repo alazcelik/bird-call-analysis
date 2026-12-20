@@ -64,6 +64,9 @@ class Config:
     # --- phone link (see PROTOCOL.md) ------------------------------------------------------------
     box_name: str = "BirdBox"
     bluetooth: bool = True
+    # Rename the Pi's Bluetooth to this (e.g. "BirdBox"). Empty = keep the Pi's own name (its hostname),
+    # which is better when other projects share the Pi.
+    bluetooth_alias: str = ""
     tcp_port: int = 8765           # 0 = off
     require_code: bool = True      # the phone must enter the 4-digit code shown on the screen
 

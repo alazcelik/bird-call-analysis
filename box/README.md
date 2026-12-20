@@ -29,7 +29,7 @@ The DJI transmitter runs ~11 h per charge: swap in the second transmitter (they 
 
 1. Install **Raspberry Pi Imager** and choose **Raspberry Pi 4** → **Raspberry Pi OS Lite (64-bit)**.
 2. In the settings (the gear / "Edit settings"):
-   - hostname: `birdbox`
+   - hostname: `tarlaibase` (this Pi is shared with other projects; birdbox is one service on it)
    - username and password, e.g. `pi` and a password you choose
    - your Wi-Fi name and password (home or phone hotspot: needed for the install, not afterwards)
    - **Services → Enable SSH** (password authentication)
@@ -40,10 +40,10 @@ The DJI transmitter runs ~11 h per charge: swap in the second transmitter (they 
 From a terminal on your computer (Windows PowerShell, macOS or Linux):
 
 ```bash
-ssh pi@birdbox.local
+ssh pi@tarlaibase.local
 ```
 
-If `birdbox.local` is not found, look up the Pi's IP address in your router or phone hotspot and use `ssh pi@<ip>`.
+Replace `pi` with the username you chose in the Imager. If `tarlaibase.local` is not found, look up the Pi's IP address in your router or phone hotspot and use `ssh pi@<ip>`.
 
 On the Pi:
 
@@ -75,11 +75,11 @@ To update later: `cd bird-call-analysis && git pull && cd box && sudo ./install.
 journalctl -u birdbox -f
 ```
 
-You should see `audio input: DJI MIC MINI` (or similar), `Bluetooth on`, `screen: /dev/fb1 480x320` and the pairing code. `arecord -l` lists the microphones the Pi sees.
+You should see `audio input: DJI MIC MINI` (or similar), `Bluetooth on: discoverable as 'tarlaibase'`, `screen: /dev/fb1 480x320` and the pairing code. `arecord -l` lists the microphones the Pi sees.
 
 ## Using it with the phone
 
-1. Open the app → **Box** tab → **Find box**. The box appears as **BirdBox** (no Bluetooth pairing needed).
+1. Open the app → **Box** tab. The box appears under the Pi's Bluetooth name, **tarlaibase** (no Bluetooth pairing needed). To show it as "BirdBox" instead, set `bluetooth_alias = BirdBox` in `/etc/birdbox.ini`.
 2. Enter the **4-digit code** shown at the bottom left of the box's screen.
 3. The phone sends its time and GPS position to the box (the Pi has no clock battery or GPS), then syncs the captures. New captures appear live while connected.
 
@@ -107,7 +107,7 @@ dtoverlay=piscreen,speed=16000000,rotate=90
 Recordings and the database are in `/var/lib/birdbox`. To copy everything to your computer:
 
 ```bash
-scp -r pi@birdbox.local:/var/lib/birdbox ./birdbox-data
+scp -r pi@tarlaibase.local:/var/lib/birdbox ./birdbox-data
 ```
 
 Daily report on the Pi: `sudo /opt/birdbox/venv/bin/python -m birdbox.report --data /var/lib/birdbox`.

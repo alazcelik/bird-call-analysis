@@ -19,6 +19,10 @@ compass bearings.
 |---|---|---|---|---|
 | ![Listen](docs/screenshots/1_listen.png) | ![Field log](docs/screenshots/2_field_log.png) | ![Record](docs/screenshots/3_record_detail.png) | ![Species](docs/screenshots/4_species.png) | ![Locate](docs/screenshots/5_locate.png) |
 
+| Box: connect | Box: dashboard | Box: captures | Box: capture | Box: day report |
+|---|---|---|---|---|
+| ![Box connect](docs/screenshots/6_box_connect.png) | ![Box dashboard](docs/screenshots/7_box_dashboard.png) | ![Box captures](docs/screenshots/8_box_gallery.png) | ![Box capture](docs/screenshots/9_box_capture.png) | ![Box day report](docs/screenshots/10_box_report.png) |
+
 *Screens rendered from the app's real UI code with sample data (see "Screen renders" below).*
 
 ## What it does
@@ -215,6 +219,24 @@ files into the APK. Later builds reuse the cached copy.
 The model integration test can also run on real recordings: pass `-DsamplesDir=/path/to/samples`,
 where the folder contains `chaffinch.f32` and `ibis.f32` (raw 32-bit float, mono, 32 kHz audio).
 
+### BirdBox (the Box tab)
+
+The **Box** tab connects the phone to a BirdBox, a Raspberry Pi that records around the clock like a
+camera trap for sound (see `box/`). The phone keeps working on its own; the box's captures are stored
+separately from the field log, in the app's private storage under `box/<box id>/`.
+
+- Finds the box over Bluetooth (no pairing needed) or connects over Wi-Fi by IP address, then asks for the
+  4-digit code shown on the box's screen. The box and code are remembered, so reconnecting is one tap.
+- On connect the phone gives the box its clock and GPS position (the box has neither), then copies new
+  captures. Spectrograms load as you scroll; a clip is downloaded when you press play, and can be shared.
+- Dashboard: recording state, live input level, microphone, clock, position, free space, CPU temperature,
+  a power-bank warning on under-voltage, today's counts, pause/resume and the box's settings.
+- Captures gallery with filters, capture details (second-opinion check, call type), and a day report.
+- A notification when the box hears a threatened species, a watch-list species or a threat sound
+  while the phone is connected.
+
+The protocol is described in `box/PROTOCOL.md`; the client is in `app/src/main/java/.../box/`.
+
 ### Screen renders
 
 The screenshots above are made by `app/src/test/.../render/RenderScreens.kt`, which runs the real
@@ -224,6 +246,15 @@ to regenerate the images:
 ```
 ./gradlew testDebugUnitTest --tests '*RenderScreens*' -Drender.out=$PWD/docs/screenshots -DsamplesDir=/path/to/samples
 ```
+
+The BirdBox screens (6–10) come from `RenderBoxScreens.kt`, which needs no audio samples (its spectrograms
+are drawn procedurally):
+
+```
+./gradlew testDebugUnitTest --tests '*RenderBoxScreens*' -Drender.out=$PWD/docs/screenshots
+```
+
+Add `-Drobolectric.dependency.dir=/dir/with/android-all-jar` on offline machines.
 
 ### Release signing
 
