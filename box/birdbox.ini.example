@@ -1,0 +1,51 @@
+# birdbox settings. Copy to /etc/birdbox.ini and edit. Lines starting with # are comments.
+
+[paths]
+data_dir = /var/lib/birdbox
+model_dir = /opt/birdbox/models
+
+[place]
+# Where the box is: used for "expected here this week". Set to your site.
+# (Example: Ankara. Read your exact coordinates from a map app.)
+latitude = 39.93
+longitude = 32.85
+
+[input]
+# Microphone: run "arecord -l" and use the card number, e.g. plughw:1 for "card 1".
+# A DJI Mic receiver on USB shows up as its own card.
+input = plughw:1
+input_format = alsa
+
+[detection]
+threshold = 0.5
+threatened_boost = yes
+# off | mark | hide   (mark = keep species not expected here, but label them "unusual")
+location_filter = mark
+include_other_animals = yes
+log_noise = yes
+
+[clips]
+save_clips = yes
+skip_human_clips = yes
+clip_pre_s = 3
+clip_post_s = 2
+
+[second_opinion]
+# Perch 2.0 double-checks detections and labels the call type. Needs ~900 MB RAM.
+verify = yes
+verify_all = yes
+calltype_min_prob = 0.7
+# Call types are trained on 20 common songbirds; yes = also guess for other species (unreliable).
+calltype_all_species = no
+
+[radio]
+# ESP32 + LoRa on a serial port, e.g. /dev/ttyS5 (Orange Pi UART5). Empty = only write outbox.log.
+serial_port =
+serial_baud = 115200
+alert_repeat_min = 10
+heartbeat_min = 30
+# Extra animals that always send an alert (scientific names, comma-separated):
+watch_list = Canis lupus, Canis aureus, Sus scrofa
+
+[performance]
+threads = 2
